@@ -674,6 +674,11 @@ class ReplayAsset(BaseModel):
     strategy:str='Trend continuation'
     source:str=''
     csv_text:str=Field(default='',max_length=500000)
+    exchange:str|None=None
+    interval_minutes:int=1
+    timestamp_label:str='open'
+    adjustment_policy:str='unknown'
+    corporate_action_source:str=''
 class ReplayFX(BaseModel):
     asof:str
     usd_cad:float=Field(ge=.1,le=10)
@@ -698,6 +703,7 @@ def portfolio_replay_history():return PortfolioReplay(store).history()
 @app.post('/api/portfolio-replay/start',dependencies=[Depends(guard)])
 def portfolio_replay_start(r:PortfolioReplayStart):
     try:return PortfolioReplay(store).start(**r.model_dump())
+    except ProviderUnavailable as e:raise HTTPException(503,str(e))
     except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
 @app.get('/api/portfolio-replay/{rid}',dependencies=[Depends(guard)])
 def portfolio_replay_status(rid:str):
@@ -711,3 +717,19 @@ def portfolio_replay_step(rid:str,r:PortfolioReplayStep):
 def portfolio_replay_control(rid:str,r:PortfolioReplayControl):
     try:return PortfolioReplay(store).control(rid,r.action)
     except Rejected as e:raise HTTPException(409,str(e))
+
+
+from .data_quality import audit as audit_market_data
+class MarketDataAudit(BaseModel):
+    csv_text:str=Field(min_length=1,max_length=2000000)
+    source:str=Field(min_length=1,max_length=1000)
+    exchange:str
+    interval_minutes:int
+    timestamp_label:str='open'
+    adjustment_policy:str='unknown'
+    corporate_action_source:str=''
+@app.post('/api/data-quality/audit',dependencies=[Depends(guard)])
+def data_quality_audit(r:MarketDataAudit):
+    try:return audit_market_data(**r.model_dump())
+    except ProviderUnavailable as e:raise HTTPException(503,str(e))
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(400,str(e))

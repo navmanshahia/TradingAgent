@@ -22,7 +22,7 @@ class PortfolioReplay:
         for item in assets:
             sym=item['symbol'];cur=item['currency'];sector=item['sector'].strip().casefold();strategy=item['strategy']
             if not re.fullmatch(r'[A-Z0-9.\-]{1,15}',sym) or sym in seen or cur not in ('CAD','USD') or not sector or len(sector)>100 or strategy not in RULES:raise Rejected('Invalid unique asset metadata or technical strategy')
-            seen.add(sym)
+            seen.add(sym);audit_result=None
             if synthetic:
                 if not sym.startswith('DEMO'):raise Rejected('Synthetic symbols must start with DEMO')
                 if item.get('csv_text'):raise Rejected('Synthetic experiments do not accept historical data')
@@ -30,12 +30,16 @@ class PortfolioReplay:
             else:
                 if sym.startswith('DEMO') or not item.get('source','').strip() or not item.get('csv_text','').strip():raise Rejected('Explicit historical symbol, source and CSV required')
                 bars=load_csv(item['csv_text']);source=item['source'].strip()
+                if item.get('exchange'):
+                    from .data_quality import audit
+                    audit_result=audit(item['csv_text'],source,item['exchange'],item.get('interval_minutes',1),item.get('timestamp_label','open'),item.get('adjustment_policy','unknown'),item.get('corporate_action_source',''))
+                    if not audit_result['calendar_pass']:raise Rejected('Calendar audit failed for '+sym)
             if len(source)>1000 or not 31<=len(bars)<=1000:raise Rejected('31–1000 bars per asset required')
             raw=[asdict(b)|{'time':utc(b.time)} for b in bars];times=[b['time'] for b in raw]
             if times[-1]>utc(now()):raise Rejected('Future bars prohibited')
             if clock is None:clock=times
             elif clock!=times:raise Rejected('Assets require exactly synchronized timestamps; no forward fill')
-            rows[sym]=raw;meta.append({'symbol':sym,'currency':cur,'sector':sector,'strategy':strategy,'source':source,'data_sha256':digest(raw)})
+            rows[sym]=raw;meta.append({'symbol':sym,'currency':cur,'sector':sector,'strategy':strategy,'source':source,'data_sha256':digest(raw),'calendar_audit':audit_result})
         # Each bar must have a point-in-time FX observation, even for single-currency assets.
         if len(fx)!=len(clock):raise Rejected('One explicit FX rate per synchronized bar required')
         rates=[]
