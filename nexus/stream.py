@@ -30,7 +30,7 @@ class Tape:
             last=c.execute('SELECT * FROM marks WHERE symbol=?',(symbol,)).fetchone()
             if last and b.time<=last['asof']: raise Rejected('Out-of-order bar')
             from .pending import PendingBroker
-            pending=PendingBroker(self.s).on_open(c,symbol,b)
+            pending=[] if run_id else PendingBroker(self.s).on_open(c,symbol,b)
             c.execute('INSERT INTO market_bars VALUES(?,?,?)',(symbol,b.time,payload))
             c.execute('INSERT INTO marks VALUES(?,?,?,?) ON CONFLICT(symbol) DO UPDATE SET price=excluded.price,asof=excluded.asof,source=excluded.source',(symbol,close,b.time,'SYNTHETIC TAPE'))
             exits=[]; alerts=[]

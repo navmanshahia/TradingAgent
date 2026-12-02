@@ -16,6 +16,7 @@ app=FastAPI(title='QUANT NEXUS',version='0.8.0'); store=Store(); engine=Engine(s
 ROOT=Path(__file__).resolve().parents[1]
 # Local-only by default; optional single-operator session authentication.
 from .auth import Sessions,enabled as session_enabled,AuthError,AuthConfigError,RateLimit
+from .rbac import RoleSessions,enabled as rbac_enabled,allowed as role_allowed
 def origin_guard(request:Request):
     origin=request.headers.get('origin')
     if origin and origin.rstrip('/')!=str(request.base_url).rstrip('/'): raise HTTPException(403,'Cross-origin request rejected')
@@ -24,7 +25,17 @@ def bearer(request:Request):
     return value[7:] if value.startswith('Bearer ') else ''
 def guard(request:Request):
     origin_guard(request)
-    if session_enabled():
+    if rbac_enabled():
+        try: principal=RoleSessions(store).principal(bearer(request))
+        except AuthConfigError:raise HTTPException(503,'Local RBAC configuration invalid')
+        if not principal:raise HTTPException(401,'Role session required')
+        request.state.principal=principal
+        permitted=role_allowed(principal['role'],request.method,request.url.path)
+        if request.method!='GET' or not permitted:
+            template=getattr(request.scope.get('route'),'path','unknown')
+            RoleSessions(store).audit(principal,request.method,template,'allowed' if permitted else 'denied')
+        if not permitted:raise HTTPException(403,'Role does not permit this action')
+    elif session_enabled():
         try:
             if not Sessions(store).valid(bearer(request)):raise HTTPException(401,'Session required')
         except AuthConfigError:raise HTTPException(503,'Local session configuration invalid')
@@ -42,18 +53,27 @@ async def security_headers(request:Request,call_next):
 class LocalLogin(BaseModel):
     token:str=Field(min_length=1,max_length=256)
     otp:str=Field(min_length=6,max_length=6)
+    username:str=Field(default='',max_length=50)
 @app.get('/api/auth/mode',dependencies=[Depends(origin_guard)])
-def auth_mode():return {'session_auth':session_enabled()}
+def auth_mode():return {'session_auth':session_enabled() or rbac_enabled(),'rbac':rbac_enabled()}
 @app.post('/api/auth/login',dependencies=[Depends(origin_guard)])
 def auth_login(r:LocalLogin):
-    try:return Sessions(store).login(r.token,r.otp)
+    try:
+        if rbac_enabled():return RoleSessions(store).login(r.username,r.token,r.otp)
+        return Sessions(store).login(r.token,r.otp)
     except RateLimit as e:raise HTTPException(429,str(e))
     except AuthConfigError as e:raise HTTPException(503,str(e))
     except AuthError:raise HTTPException(401,'Unauthorized')
 @app.post('/api/auth/logout',dependencies=[Depends(guard)])
 def auth_logout(request:Request):
+    if rbac_enabled():RoleSessions(store).logout(bearer(request),request.state.principal);return {'revoked':True}
     if not session_enabled():raise HTTPException(409,'Session mode disabled')
     Sessions(store).logout(bearer(request));return {'revoked':True}
+@app.get('/api/auth/whoami',dependencies=[Depends(guard)])
+def whoami(request:Request):return getattr(request.state,'principal',{'username':'local','role':'operator'})
+@app.get('/api/auth/audit',dependencies=[Depends(guard)])
+def auth_audit():
+    with store.tx() as c:return [dict(r) for r in c.execute("SELECT * FROM events WHERE kind LIKE 'rbac_%' OR kind LIKE 'auth_%' ORDER BY id DESC LIMIT 100")]
 @app.get('/')
 def home(): return FileResponse(ROOT/'frontend'/'index.html')
 class ReplayRequest(BaseModel):
@@ -469,3 +489,73 @@ def paid_advisory(r:CloudAdvisory):
     except (ValueError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
 @app.get('/api/ai/cloud/usage',dependencies=[Depends(guard)])
 def paid_usage():return cloud_history(store)
+
+
+from .currency_ledger import CurrencyLedger
+class CurrencyAccount(BaseModel):
+    name:str=Field(min_length=1,max_length=100)
+    base_currency:str='CAD'
+    initial_cash:dict[str,float]
+    usd_cad:float
+    asof:str
+    source:str=Field(min_length=1,max_length=1000)
+class CurrencyMark(BaseModel):
+    symbol:str
+    currency:str
+    sector:str
+    price:float
+class CurrencyMarks(BaseModel):
+    oid:str
+    asof:str
+    usd_cad:float
+    source:str=Field(min_length=1,max_length=1000)
+    marks:list[CurrencyMark]=Field(max_length=100)
+class CurrencyFX(BaseModel):
+    oid:str
+    from_currency:str
+    value:float
+class CurrencyBuy(BaseModel):
+    oid:str
+    symbol:str
+    qty:int=Field(ge=1,le=1000000)
+    stop:float
+    target:float
+class CurrencySell(BaseModel):
+    oid:str
+    symbol:str
+    qty:int=Field(ge=1,le=1000000)
+@app.get('/api/currency-ledger',dependencies=[Depends(guard)])
+def currency_accounts():return CurrencyLedger(store).history()
+@app.post('/api/currency-ledger/start',dependencies=[Depends(guard)])
+def currency_start(r:CurrencyAccount):
+    try:return CurrencyLedger(store).create(**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(400,str(e))
+@app.get('/api/currency-ledger/{aid}',dependencies=[Depends(guard)])
+def currency_status(aid:str):
+    try:return CurrencyLedger(store).status(aid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/currency-ledger/{aid}/mark',dependencies=[Depends(guard)])
+def currency_mark(aid:str,r:CurrencyMarks):
+    try:return CurrencyLedger(store).mark(aid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/currency-ledger/{aid}/exchange',dependencies=[Depends(guard)])
+def currency_exchange(aid:str,r:CurrencyFX):
+    try:return CurrencyLedger(store).exchange(aid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/currency-ledger/{aid}/buy',dependencies=[Depends(guard)])
+def currency_buy(aid:str,r:CurrencyBuy):
+    try:return CurrencyLedger(store).buy(aid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/currency-ledger/{aid}/sell',dependencies=[Depends(guard)])
+def currency_sell(aid:str,r:CurrencySell):
+    try:return CurrencyLedger(store).sell(aid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+
+
+@app.get('/healthz')
+def health():
+    # No financial data or secrets exposed. Database connectivity only.
+    try:
+        with store.tx() as c:c.execute('SELECT 1').fetchone()
+    except Exception:raise HTTPException(503,'Local database unavailable')
+    return {'status':'ok','environment':'LOCAL PAPER ONLY'}

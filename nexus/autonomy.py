@@ -90,7 +90,8 @@ class Autonomous:
         elif not all(x['fully_marked'] for x in equity_snapshot(c).values()): reason='Unmarked portfolio exposure; autonomous entry blocked'
         else:
             try:
-                out=self.engine.buy(r['department'],r['symbol'],entry/100,stop/100,target/100,'auto-entry-'+oid,'experimental '+r['strategy'],conn=c,managed={'asof':pending['asof'],'trail_bps':0,'max_bars':20},run_id=r['id'])
+                from .pending import PendingBroker
+                out=PendingBroker(self.s).execute_autonomous_open(c,r,b,pending,entry,stop,target)
             except Rejected as e: reason=str(e)
         if out:
             # Prospectively define an alternative wider target before processing this bar.

@@ -99,3 +99,19 @@ def test_backup_preserves_data(sys,tmp_path):
     s,a=sys; r=a.start(total=35)['run']; a.step(r['id']); dest=tmp_path/'backup.db'; backup(s.path,dest)
     assert Autonomous(Store(str(dest))).status(r['id'])['run']['cursor']==1
     with pytest.raises(ValueError): backup(s.path,dest)
+
+
+def test_autonomous_open_uses_pending_fill_records(tmp_path):
+    from nexus.autonomy import Autonomous
+    from nexus.store import Store
+    s=Store(str(tmp_path/'auto-gateway.db'));a=Autonomous(s)
+    r=a.start(mode='autonomous',experimental=True,total=80,seed=77)['run'];rid=r['id']
+    for _ in range(81):a.step(rid)
+    result=a.status(rid)
+    buys=[x for x in result['orders'] if x['side']=='BUY']
+    assert buys
+    with s.tx() as c:
+        rows=c.execute('SELECT f.*,p.symbol,p.state,p.reserved FROM pending_fills f JOIN pending_orders p ON p.id=f.pending_id WHERE p.symbol=?',(r['symbol'],)).fetchall()
+        assert len(rows)==len(buys)
+        assert {x['id'] for x in rows}=={x['id'] for x in buys}
+        assert all(x['state'] in ('filled','partial_cancelled') and x['reserved']==0 for x in rows)

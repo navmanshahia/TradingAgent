@@ -6,6 +6,9 @@ services:
     environment:
       NEXUS_DB: /data/nexus.sqlite3
       NEXUS_TOKEN: ${NEXUS_TOKEN:-}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
     volumes:
       - nexus-data:/data
   worker:
@@ -14,6 +17,9 @@ services:
     command: ["python", "-m", "nexus.worker", "--interval", "0.5"]
     environment:
       NEXUS_DB: /data/nexus.sqlite3
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
     volumes:
       - nexus-data:/data
 volumes:
