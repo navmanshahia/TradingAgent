@@ -119,3 +119,5 @@ See [RELEASE_STATUS.md](RELEASE_STATUS.md) for the consolidated verified v0.8 lo
 Optional multi-user local RBAC is available with viewer, researcher and operator permissions, independent token/TOTP accounts and server-enforced route allowlists; see SECURITY.md. This does not make public hosting safe.
 
 The CAD/USD paper ledger dashboard includes account creation, timestamped marks, FX conversion, manual simulated buy/sell and reconciled journal. Docker Compose remains localhost-bound, non-root and capability-dropped, with `/healthz`. The CI container workflow checks restart persistence and restores a SQLite backup into a separate file. It does not deploy a public service or install an OS scheduler.
+
+Synthetic autonomous entries now use the pending-order gateway at their explicitly eligible next opening, with an internal owned order, cash/risk reservation, prior-bar liquidity proxy and persisted fill record. The proposal itself is not a cash reservation until that opening; no broker connection. The historical and CAD/USD ledgers remain isolated.

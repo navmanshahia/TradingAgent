@@ -24,7 +24,7 @@ class PendingBroker:
         r=c.execute('SELECT * FROM pending_orders WHERE id=?',(id,)).fetchone()
         if not r: raise Rejected('Unknown pending order')
         return dict(r)
-    def submit(self,department,symbol,kind,quantity,cap,stop,target,expires,order_id,*,conn=None):
+    def submit(self,department,symbol,kind,quantity,cap,stop,target,expires,order_id,*,conn=None,run_id=None):
         from .stream import check_symbol
         check_symbol(symbol)
         if kind not in ('market','limit','limit_gtc') or type(quantity) is not int or not 1<=quantity<=100000 or not re.fullmatch(r'[A-Za-z0-9_.-]{8,100}',order_id): raise Rejected('Invalid paper order')
@@ -35,7 +35,9 @@ class PendingBroker:
             if old:
                 if old['intent']!=intent: raise Rejected('Pending idempotency key conflict')
                 return dict(old)
-            if c.execute('SELECT 1 FROM auto_runs WHERE symbol=?',(symbol,)).fetchone(): raise Rejected('Worker-owned symbol')
+            owner=c.execute('SELECT id FROM auto_runs WHERE symbol=?',(symbol,)).fetchone()
+            if owner and owner[0]!=run_id: raise Rejected('Worker-owned symbol')
+            if run_id and (not owner or owner[0]!=run_id):raise Rejected('Invalid internal run ownership')
             mark=c.execute('SELECT * FROM marks WHERE symbol=?',(symbol,)).fetchone()
             if not mark or mark['source']!='SYNTHETIC TAPE': raise Rejected('A committed synthetic mark is required')
             if expires<=mark['asof']: raise Rejected('Expiry must follow the committed mark')
@@ -68,6 +70,7 @@ class PendingBroker:
     def cancel(self,id,*,conn=None):
         with (nullcontext(conn) if conn is not None else self.s.tx()) as c:
             r=self._get(c,id)
+            if c.execute('SELECT 1 FROM auto_runs WHERE symbol=?',(r['symbol'],)).fetchone():raise Rejected('Worker-owned order')
             if r['state']=='cancelled': return r
             if r['state']!='open': raise Rejected('Only open orders can be cancelled')
             return self._close(c,id,'cancelled','user cancellation')
@@ -83,8 +86,11 @@ class PendingBroker:
     def status(self):
         with self.s.tx() as c:
             return {'environment':self.environment,'orders':[dict(x) for x in c.execute('SELECT * FROM pending_orders ORDER BY rowid DESC')], 'fills':[dict(x) for x in c.execute('SELECT * FROM pending_fills ORDER BY rowid')], 'reservations':[dict(x) for x in c.execute("SELECT department,SUM(reserved) AS cents,SUM(reserved_risk) AS risk_cents FROM pending_orders WHERE state='open' GROUP BY department")]}
-    def on_open(self,c,symbol,b):
+    def on_open(self,c,symbol,b,*,run_id=None,auto_fill_id=None,max_bars=30,strategy=None):
         """Called before committing current mark; no current high/low/close/volume used."""
+        owner=c.execute('SELECT id FROM auto_runs WHERE symbol=?',(symbol,)).fetchone()
+        if owner and owner[0]!=run_id:raise Rejected('Worker-owned opening')
+        if run_id and (not owner or owner[0]!=run_id or not auto_fill_id):raise Rejected('Invalid internal opening ownership')
         rows=list(c.execute("SELECT * FROM pending_orders WHERE symbol=? AND state='open' ORDER BY rowid",(symbol,)))
         results=[]
         for r in rows:
@@ -106,10 +112,10 @@ class PendingBroker:
                 # Release own reservation within same atomic transaction, then recheck actual fill.
                 c.execute("UPDATE pending_orders SET state='executing',reserved=0,reserved_risk=0 WHERE id=?",(r['id'],))
                 if not all(v['fully_marked'] for v in equity_snapshot(c).values()): raise Rejected('Unmarked exposure')
-                fid='pending-fill-'+hashlib.sha256((r['id'] if r['kind']!='limit_gtc' else r['id']+':'+str(r['filled_qty'])).encode()).hexdigest()
+                fid=auto_fill_id or 'pending-fill-'+hashlib.sha256((r['id'] if r['kind']!='limit_gtc' else r['id']+':'+str(r['filled_qty'])).encode()).hexdigest()
                 # Refuse externally preempted internal fill IDs.
                 if c.execute('SELECT 1 FROM orders WHERE id=?',(fid,)).fetchone(): raise Rejected('Internal fill ID already used')
-                out=self.engine.buy(r['department'],symbol,fill/100,r['stop']/100,r['target']/100,fid,'synthetic pending '+r['kind'],conn=c,managed={'asof':r['submitted'],'trail_bps':0,'max_bars':30},quantity=qty,continuation_id=r['id'] if r['kind']=='limit_gtc' else None)
+                out=self.engine.buy(r['department'],symbol,fill/100,r['stop']/100,r['target']/100,fid,strategy or 'synthetic pending '+r['kind'],conn=c,managed={'asof':r['submitted'],'trail_bps':0,'max_bars':max_bars},quantity=qty,continuation_id=r['id'] if r['kind']=='limit_gtc' else None,run_id=run_id)
                 c.execute('INSERT INTO pending_fills VALUES(?,?,?,?,?,?,?)',(fid,r['id'],out['position_id'],qty,fill,b.time,out['fee']))
                 cumulative=r['filled_qty']+qty
                 if r['kind']=='limit_gtc' and cumulative<r['qty']:
@@ -127,3 +133,18 @@ class PendingBroker:
                 c.execute('ROLLBACK TO pending_fill'); c.execute('RELEASE pending_fill')
                 results.append(self._close(c,r['id'],'partial_cancelled' if r['filled_qty'] else 'rejected',str(e)))
         return results
+
+    def execute_autonomous_open(self,c,r,b,proposal,entry,stop,target):
+        # Entry/stop/target are fixed by the deterministic opening-price rule, not close/high/low.
+        snap=equity_snapshot(c)[r['department']]
+        from .engine import size_order
+        from datetime import timedelta
+        cash=snap['cash']-sum(x[0] for x in c.execute("SELECT reserved FROM pending_orders WHERE department=? AND state='open'",(r['department'],)))
+        qty=size_order(cash,snap['equity'],entry,stop)
+        if qty<1:raise Rejected('Insufficient buying power or risk budget')
+        oid=proposal['opportunity'];pid='auto-pending-'+oid
+        self.submit(r['department'],r['symbol'],'market',qty,entry/100,stop/100,target/100,(datetime.fromisoformat(b.time)+timedelta(seconds=1)).isoformat(),pid,conn=c,run_id=r['id'])
+        result=self.on_open(c,r['symbol'],b,run_id=r['id'],auto_fill_id='auto-entry-'+oid,max_bars=20,strategy='experimental '+r['strategy'])
+        fill=next((x for x in result if x['id']==pid),None)
+        if not fill or not fill['fill_id']:raise Rejected(fill['reason'] if fill else 'No eligible opening fill')
+        return dict(c.execute('SELECT * FROM orders WHERE id=?',(fill['fill_id'],)).fetchone())
