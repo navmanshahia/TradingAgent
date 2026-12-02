@@ -59,20 +59,32 @@ class CurrencyLedger:
             positions[lot['symbol']]=positions.get(lot['symbol'],0)+v
         equity=sum(conv(v,k,base,rate) for k,v in s['cash'].items())+sum(positions.values())
         return equity,sectors,positions
+    def _native_exposure(self,s):
+        # Preserve each rounded valuation component, not just currency totals.
+        return list(s['cash'].items())+[(x['currency'],s['marks'][x['symbol']]['price_cents']*x['qty']) for x in s['lots']]
     def _result(self,s):
         eq,sec,pos=self._value(s)
-        return {k:v for k,v in s.items() if k!='history'}|{'equity_base_cents':eq,'sector_values_base_cents':sec,'position_values_base_cents':pos,'drawdown':max(0,1-eq/s['peak_cents']),'risk_policy':{'per_trade':.005,'position':.10,'sector':.25,'correlated_pair':.15,'correlation_threshold':.8,'daily_loss':.02,'drawdown':.10,'total_open_risk':.03},'authorization':False}
+        return {k:v for k,v in s.items() if k!='history'}|{'equity_base_cents':eq,'sector_values_base_cents':sec,'position_values_base_cents':pos,'available_cash':{k:s['cash'][k]-sum(x['reserved'] for x in s['pending'].values() if x['currency']==k) for k in CCY},'drawdown':max(0,1-eq/s['peak_cents']),'risk_policy':{'per_trade':.005,'position':.10,'sector':.25,'correlated_pair':.15,'correlation_threshold':.8,'daily_loss':.02,'drawdown':.10,'total_open_risk':.03},'authorization':False}
     def status(self,aid):
         with self.s.tx() as c:
             s=self._load(c,aid);r=self._result(s)
-            cash=s['initial_cash'].copy();shares={}
+            cash=s['initial_cash'].copy();shares={};prior=s['initial_base_cents'];attribution={'fx_revaluation':0,'fx_conversion_friction':0,'security_mark_and_execution':0,'legacy_unclassified':0};attribution_valid=True
             events=[json.loads(x[0]) for x in c.execute('SELECT result FROM mc_events WHERE account_id=? ORDER BY rowid',(aid,))]
             for e in events:
                 for k,v in e['cash_delta'].items():cash[k]+=v
                 for k,v in e['share_delta'].items():shares[k]=shares.get(k,0)+v
+                change=e['equity_base_cents']-prior;parts=e.get('attribution_base_cents')
+                if parts:
+                    if sum(parts.values())!=change or set(parts)-set(attribution):attribution_valid=False
+                    for k,v in parts.items():
+                        if k in attribution:attribution[k]+=v
+                else:attribution['legacy_unclassified']+=change
+                prior=e['equity_base_cents']
             held={}
             for lot in s['lots']:held[lot['symbol']]=held.get(lot['symbol'],0)+lot['qty']
             r['reconciles']=cash==s['cash'] and {k:v for k,v in shares.items() if v}==held
+            r['equity_attribution_base_cents']=attribution
+            r['equity_attribution_reconciles']=attribution_valid and prior==r['equity_base_cents'] and sum(attribution.values())==r['equity_base_cents']-s['initial_base_cents']
             r['event_count']=len(events);r['recent_events']=events[-50:]
             return r
     def history(self):
@@ -96,10 +108,14 @@ class CurrencyLedger:
             if old:
                 if old['intent']!=payload:raise Rejected('Operation ID conflict')
                 return json.loads(old['result'])
-            before=s['cash'].copy();details,shares=fn(c,s)
+            before=s['cash'].copy();before_equity=self._value(s)[0];exposure=self._native_exposure(s)
+            details,shares=fn(c,s)
             if any(v<0 for v in s['cash'].values()):raise RuntimeError('Negative wallet invariant')
             self._update_peak(s)
-            result={'id':oid,'account_id':aid,'asof':s['asof'],'kind':intent['kind'],'cash_delta':{k:s['cash'][k]-before[k] for k in CCY},'share_delta':shares,'details':details,'equity_base_cents':self._value(s)[0]}
+            eq=self._value(s)[0];fx_revalue=sum(conv(v,k,s['base_currency'],s['usd_cad']) for k,v in exposure)-before_equity
+            remaining=eq-before_equity-fx_revalue
+            attribution={'fx_revaluation':fx_revalue,'fx_conversion_friction':remaining if intent['kind']=='FX' else 0,'security_mark_and_execution':0 if intent['kind']=='FX' else remaining}
+            result={'id':oid,'account_id':aid,'asof':s['asof'],'kind':intent['kind'],'cash_delta':{k:s['cash'][k]-before[k] for k in CCY},'share_delta':shares,'details':details,'equity_base_cents':eq,'attribution_base_cents':attribution}
             c.execute('UPDATE mc_accounts SET state=? WHERE id=?',(dump(s),aid))
             c.execute('INSERT INTO mc_events VALUES(?,?,?,?,?)',(aid,oid,now(),payload,dump(result)))
             return result

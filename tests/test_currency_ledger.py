@@ -57,3 +57,19 @@ def test_currency_api(tmp_path,monkeypatch):
         assert r.status_code==200,r.text
         aid=r.json()['id']
         assert c.get('/api/currency-ledger/'+aid).json()['reconciles']
+
+
+def test_equity_fx_attribution(tmp_path):
+    s,l,aid=setup(tmp_path)
+    mark(l,aid);l.buy(aid,'buy-00001','AAPL',5,98,104)
+    r=mark(l,aid,'mark-0002','2025-01-02T14:32:00+00:00',1.5,105)
+    # Prior USD cash + marked lots total 1999 USD after the entry fee.
+    assert r['attribution_base_cents']['fx_revaluation']==19990
+    assert r['attribution_base_cents']['security_mark_and_execution']==3750
+    l.exchange(aid,'fx-000001','CAD',150)
+    l.sell(aid,'sell-0001','AAPL',2)
+    out=l.status(aid)
+    assert out['equity_attribution_reconciles']
+    assert out['equity_attribution_base_cents']['fx_conversion_friction']==-15
+    assert sum(out['equity_attribution_base_cents'].values())==out['equity_base_cents']-out['initial_base_cents']
+    assert out['reconciles']
