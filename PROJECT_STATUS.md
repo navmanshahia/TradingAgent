@@ -24,3 +24,12 @@ Authorized live/historical market data wired to isolated execution, replay-speci
 Added isolated explicit-source historical research API, all 20 strategies as backtest hypotheses, chronological rolling walk-forward with embargo, historical-time daily and drawdown gates for isolated research, dataset/evidence provenance hashes, and tests. The existing synthetic trading engine and its wall-clock limits remain unchanged. CI is required before acceptance. External market feeds, Webull execution, independent agents, production risk/FX, UI, reporting and deployment remain pending.
 
 The historical research dashboard exposes the new API, saved run history and JSON export. The repository is still paper-only and not a complete v1.0 system.
+
+## v0.6 candidate — persistent historical paper runner
+Separate persisted virtual ledger, explicit source and authorization, 20 research hypotheses, single-bar atomic steps, pause/resume/cancel, next-opening simulated fills, prior-volume capacity, protective stops/targets/time exits, restart recovery and reconciliation. No real-time data or broker execution. Await CI. Existing synthetic runner and paper portfolios unchanged.
+
+Additional local research increment: parallel explicit-universe scanner, nine imported-evidence analyses per symbol, portfolio cash reconciliation and report API/CLI, optional loopback Ollama advisory. None grants order authority. No verified real-time feed, distributed autonomous agents, actual model invocation, or production security. Await CI.
+
+Additional pending lifecycle candidate: opt-in multi-bar residual limit fills, per-fill records, continuation-only aggregate exposure and risk checks, fee-aware conservative reservation, expiry/cancellation and residual cancellation after a protected lot exits. Existing immediate-cancel behavior retained. Await CI.
+
+Additional local dashboard sections and opt-in TLS SMTP report CLI added. Historical worker stops and pauses affected run on error. SMTP and Ollama contracts are mock-tested only; actual endpoints are unverified. Dashboard remains lightweight HTML, not Next.js.

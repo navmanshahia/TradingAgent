@@ -253,3 +253,64 @@ def historical_detail(run_id:str):
         row=c.execute("SELECT payload FROM experiments WHERE id=? AND json_extract(payload,'$.mode') LIKE 'ISOLATED HISTORICAL %'",(run_id,)).fetchone()
     if row is None: raise HTTPException(404,'Historical research run not found')
     return json.loads(row['payload'])
+
+
+from .historical_paper import HistoricalPaper
+class HistoricalPaperStart(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    source:str=Field(min_length=1,max_length=1000)
+    currency:str
+    csv_text:str=Field(min_length=1,max_length=2000000)
+    strategy:str='Trend continuation'
+    initial:float=Field(default=10000,ge=1,le=100000000)
+    mode:str='observation'
+    experimental:bool=False
+
+@app.get('/api/historical-paper',dependencies=[Depends(guard)])
+def historical_paper_history(): return HistoricalPaper(store).history()
+@app.post('/api/historical-paper/start',dependencies=[Depends(guard)])
+def historical_paper_start(r:HistoricalPaperStart):
+    try: return HistoricalPaper(store).start(**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e: raise HTTPException(400,str(e))
+@app.get('/api/historical-paper/{rid}',dependencies=[Depends(guard)])
+def historical_paper_status(rid:str):
+    try: return HistoricalPaper(store).status(rid)
+    except Rejected as e: raise HTTPException(404,str(e))
+@app.post('/api/historical-paper/{rid}/step',dependencies=[Depends(guard)])
+def historical_paper_step(rid:str):
+    try: return HistoricalPaper(store).step(rid)
+    except Rejected as e: raise HTTPException(409,str(e))
+@app.post('/api/historical-paper/{rid}/control',dependencies=[Depends(guard)])
+def historical_paper_control(rid:str,r:AutoControl):
+    try: return HistoricalPaper(store).control(rid,r.action)
+    except Rejected as e: raise HTTPException(409,str(e))
+
+
+from .scanner import scan
+from .reporting import portfolio_report
+from .local_ai import advisory
+class ScanInput(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    source:str=Field(min_length=1,max_length=1000)
+    currency:str
+    csv_text:str=Field(min_length=1,max_length=250000)
+class ScanRequest(BaseModel):
+    items:list[ScanInput]=Field(min_length=1,max_length=20)
+    asof:str
+    workers:int=Field(default=4,ge=1,le=8)
+@app.post('/api/scanner/research',dependencies=[Depends(guard)])
+def scanner_run(r:ScanRequest):
+    try: return scan(store,**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.get('/api/reports/portfolio',dependencies=[Depends(guard)])
+def report_portfolios():return portfolio_report(store)
+class AdvisoryRequest(BaseModel):
+    model:str=Field(min_length=1,max_length=80)
+    question:str=Field(min_length=1,max_length=2000)
+    context:dict
+@app.post('/api/ai/local/advisory',dependencies=[Depends(guard)])
+def local_advisory(r:AdvisoryRequest):
+    from .providers import ProviderUnavailable
+    try:return advisory(**r.model_dump())
+    except ProviderUnavailable as e:raise HTTPException(503,str(e))
+    except (ValueError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))

@@ -40,3 +40,10 @@ def migrate(c):
     c.execute('CREATE INDEX IF NOT EXISTS evidence_asof ON evidence_records(symbol,category,available_at)')
     for op in ('UPDATE','DELETE'):
         c.execute(f"CREATE TRIGGER IF NOT EXISTS evidence_immutable_{op.lower()} BEFORE {op} ON evidence_records BEGIN SELECT RAISE(ABORT,'Evidence append-only'); END")
+
+    c.execute('CREATE TABLE IF NOT EXISTS historical_paper(id TEXT PRIMARY KEY,created TEXT NOT NULL,meta TEXT NOT NULL,bars TEXT NOT NULL,evidence TEXT NOT NULL,state TEXT NOT NULL)')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(5)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS pending_fills(id TEXT PRIMARY KEY,pending_id TEXT NOT NULL REFERENCES pending_orders(id),position_id TEXT NOT NULL,quantity INTEGER NOT NULL,price INTEGER NOT NULL,asof TEXT NOT NULL,fee INTEGER NOT NULL)')
+    c.execute('CREATE INDEX IF NOT EXISTS pending_fills_group ON pending_fills(pending_id)')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(6)')
