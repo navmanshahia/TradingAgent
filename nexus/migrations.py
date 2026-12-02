@@ -47,3 +47,10 @@ def migrate(c):
     c.execute('CREATE TABLE IF NOT EXISTS pending_fills(id TEXT PRIMARY KEY,pending_id TEXT NOT NULL REFERENCES pending_orders(id),position_id TEXT NOT NULL,quantity INTEGER NOT NULL,price INTEGER NOT NULL,asof TEXT NOT NULL,fee INTEGER NOT NULL)')
     c.execute('CREATE INDEX IF NOT EXISTS pending_fills_group ON pending_fills(pending_id)')
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(6)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS shadow_leagues(id TEXT PRIMARY KEY,created TEXT NOT NULL,meta TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS shadow_members(league_id TEXT NOT NULL REFERENCES shadow_leagues(id),run_id TEXT UNIQUE NOT NULL REFERENCES historical_paper(id),strategy TEXT NOT NULL,PRIMARY KEY(league_id,strategy))')
+    c.execute('CREATE TABLE IF NOT EXISTS strategy_reviews(id TEXT PRIMARY KEY,training_id TEXT NOT NULL REFERENCES shadow_leagues(id),holdout_id TEXT UNIQUE NOT NULL REFERENCES shadow_leagues(id),created TEXT NOT NULL,payload TEXT NOT NULL)')
+    for op in ('UPDATE','DELETE'):
+        c.execute(f"CREATE TRIGGER IF NOT EXISTS strategy_reviews_immutable_{op.lower()} BEFORE {op} ON strategy_reviews BEGIN SELECT RAISE(ABORT,'Review append-only'); END")
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(7)')

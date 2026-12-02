@@ -314,3 +314,44 @@ def local_advisory(r:AdvisoryRequest):
     try:return advisory(**r.model_dump())
     except ProviderUnavailable as e:raise HTTPException(503,str(e))
     except (ValueError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+
+
+from .shadow_league import ShadowLeague
+class ShadowStart(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    source:str=Field(min_length=1,max_length=1000)
+    currency:str
+    csv_text:str=Field(min_length=1,max_length=2000000)
+    strategies:list[str]=Field(min_length=2,max_length=8)
+    champion:str
+    initial:float=Field(default=10000,ge=1,le=100000000)
+    experimental:bool=False
+class ShadowStep(BaseModel):
+    count:int=Field(default=1,ge=1,le=20)
+class StrategyReview(BaseModel):
+    training_id:str
+    holdout_id:str
+@app.get('/api/shadow',dependencies=[Depends(guard)])
+def shadow_history():return ShadowLeague(store).history()
+@app.post('/api/shadow/start',dependencies=[Depends(guard)])
+def shadow_start(r:ShadowStart):
+    try:return ShadowLeague(store).start(**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.get('/api/shadow/{lid}',dependencies=[Depends(guard)])
+def shadow_status(lid:str):
+    try:return ShadowLeague(store).status(lid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/shadow/{lid}/step',dependencies=[Depends(guard)])
+def shadow_step(lid:str,r:ShadowStep):
+    try:return ShadowLeague(store).step(lid,r.count)
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.post('/api/shadow/{lid}/control',dependencies=[Depends(guard)])
+def shadow_control(lid:str,r:AutoControl):
+    try:return ShadowLeague(store).control(lid,r.action)
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.post('/api/learning/review',dependencies=[Depends(guard)])
+def learning_review(r:StrategyReview):
+    try:return ShadowLeague(store).propose(**r.model_dump())
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.get('/api/learning/reviews',dependencies=[Depends(guard)])
+def learning_reviews():return ShadowLeague(store).reviews()
