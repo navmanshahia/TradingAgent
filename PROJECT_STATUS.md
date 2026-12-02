@@ -44,3 +44,6 @@ Risk scenario analytics added: explicit timestamped CAD/USD conversion, sector c
 Added four functional local dashboard sections (20 total): Shadow portfolios, Strategy learning, Agent workers, Portfolio scenarios. Extended Chromium smoke verification. Await CI; not a Next.js migration.
 
 Optional single-operator token + TOTP sessions, hashed opaque tokens, expiry/revocation, replay rejection, login throttling and credential-free audit events added. Legacy loopback mode preserved. Production RBAC, deployment and independent audit still pending.
+
+## v0.8 optional integration candidate
+Authorized intraday Alpha Vantage research polling with cached provenance, stale-signal clearing, explicit entitlement, request spacing and daily reservation cap; optional OpenAI advisory with explicit per-call consent, disabled default, local estimated-cost budget and uncertain-cost retention. No authenticated external calls, no execution authority, and no provider billing guarantee. Await CI.
