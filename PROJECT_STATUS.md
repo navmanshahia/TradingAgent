@@ -1,0 +1,21 @@
+# QUANT NEXUS v0.4 — local reserved order lifecycle and evidence research
+Verified continuation of v0.3, **not a v1.0 release**. 53 baseline tests and 67 final tests passed. No paid AI or real-money execution. Same FastAPI/Python/SQLite and lightweight browser UI.
+
+| Area | Status |
+|---|---|
+| Existing autonomous lab | Preserved; 25 scheduled roles, 16 local analysis/operational roles with differing depth; original 160-bar synthetic demonstration reproduced. Existing autonomous runner still uses its own proposal path. No independently scheduled parallel agents. |
+| Pending orders | New local synthetic gateway: capped market and opening-only resting limit orders, reserve cash/risk, cancel, atomic replace, expire, idempotent execution/restart, partial fill with remaining quantity cancelled. Uses prior-volume liquidity proxy, not an order book. Only entries; exits use existing managed brackets. |
+| Risk | Shared buy gate counts open reservations for all buy paths, exact quantity recheck on execution, emergency halt cancels reservations. Wall-clock risk date, no sector/correlation/FX, no complete global exposure model. |
+| Evidence | Immutable-in-normal-SQL imported point-in-time records; nine research analyzers (news, earnings, congress, institutional, hidden gems, sentiment, macro, options, fundamentals). No independently verified feeds; current autonomous external roles remain blocked. |
+| Strategy library | 14 original technical strategies with backtests; six new data-dependent research signal functions, not fully integrated into backtests/execution. All six disabled for autonomous trading. No market validation. |
+| Webull | Read-only official SDK sandbox diagnostic, fixed US sandbox host and account checks, mocked contract only. No order transport, no SDK installed/tested, no Canadian verification or real account connection. |
+| SEC | Read-only recent submissions metadata adapter; mock tests, no live request, no holdings parsing. |
+| Dashboard | Eleven lightweight sections, pending controls and evidence research; API integration tests and JS syntax passed. Actual browser navigation blocked by environment policy. Next.js not implemented. |
+| AI | Free deterministic mode only; no Claude or mandatory API costs. Ollama/OpenAI still pending. |
+| Infrastructure | SQLite additive migration v4; prior data preserved. No PostgreSQL/Redis/LangGraph/WebSockets or production security. |
+
+## Verified synthetic demonstration
+160 bars, 1,227 agent tasks, eight round-trip trades, eight shadow comparisons, eight learning proposals, final cash $10,054.87 from $10,000, exact reconciliation. Results are generated from synthetic fixtures, not actual returns or proof of profitability. See DEMO_RESULTS.json.
+
+## Remaining critical work
+Authorized live/historical market data wired to isolated execution, replay-specific risk clock and exchange calendar, true residual multi-bar fills, broker reconciliation and sandbox order adapter, validated real-data strategies, independent concurrent scheduling, agent live evidence integration, CAD/USD accounting, advanced protective exits, full research pipeline, 20-page Next.js dashboard, optional AI, automated reports, security and production deployment. Do not claim these are complete. See HANDOFF.md.
