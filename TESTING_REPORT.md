@@ -1,0 +1,11 @@
+# Test report — v0.3
+Baseline: `python -m pytest -q` on extracted v0.2: 42 passed. After changes: 53 passed (10.95s in current environment). New tests cover experimental authorization, observation, synthetic smoke gate, end-to-end restart, reconciliation, shadow isolation, learning, next-open price, halt after proposal, synthetic tape ownership, mandatory config, pause/cancel, retries/dead task, concurrent step, stale proposal, append-only predictions, API routes, unmarked exposure rejection and SQLite backup. Existing tests cover prior risk, fills, replay, historical adapter contract mocks and API token.
+
+`python -m nexus.demo` successfully ran 160 synthetic bars, 1,227 tasks, eight round trips, eight shadows and eight learning records; exact cash reconciliation after restart. See DEMO_RESULTS.json. These are not actual market results. `node --check` passed on extracted browser script. No external authenticated integration, browser render, independent security/quant audit, Docker or VPS testing. No statistically validated market profitability.
+
+# Test report — v0.4
+- On extracted v0.3: 53 passed (10.56 seconds); original `python -m nexus.demo` reproduced 160 bars, 1,227 tasks, 8 round trips and exact $10,054.87 final USD synthetic cash. No market performance claim.
+- On upgraded v0.4: `python -m pytest -q` — 67 passed (10.05 seconds); all 53 baseline tests retained. Fourteen new tests: pending order reservation/open-only execution, stop-first exit, cancellation/halt, atomic replace/expiry, concurrent idempotency and restart, partial fill using prior volume, gap recheck, shared risk reservations, HTTP workflows, nine evidence analyzers, point-in-time filtering, append-only evidence, mock SDK sandbox account check, mock SEC HTTP contract.
+- `python -m nexus.demo` rerun after engine change; output in DEMO_RESULTS.json.
+- `node --check` passed on extracted frontend script. Playwright/Chromium smoke attempt failed before loading app due to `net::ERR_BLOCKED_BY_ADMINISTRATOR` navigating localhost. Browser functionality/rendering remains unverified. No workaround attempted.
+- No real brokerage orders, no real account connection, no paid AI usage. Provider tests are mocks. No real market strategy validation, Docker/production deployment or independent third-party audit.
