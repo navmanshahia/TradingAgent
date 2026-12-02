@@ -54,3 +54,7 @@ def migrate(c):
     for op in ('UPDATE','DELETE'):
         c.execute(f"CREATE TRIGGER IF NOT EXISTS strategy_reviews_immutable_{op.lower()} BEFORE {op} ON strategy_reviews BEGIN SELECT RAISE(ABORT,'Review append-only'); END")
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(7)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS research_agent_batches(id TEXT PRIMARY KEY,created TEXT NOT NULL,meta TEXT NOT NULL,bars TEXT NOT NULL,evidence TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS research_agent_jobs(batch_id TEXT NOT NULL REFERENCES research_agent_batches(id),agent INTEGER NOT NULL,state TEXT NOT NULL,attempts INTEGER NOT NULL,lease REAL,token TEXT,result TEXT,error TEXT,PRIMARY KEY(batch_id,agent))')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(8)')

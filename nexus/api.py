@@ -355,3 +355,29 @@ def learning_review(r:StrategyReview):
     except Rejected as e:raise HTTPException(409,str(e))
 @app.get('/api/learning/reviews',dependencies=[Depends(guard)])
 def learning_reviews():return ShadowLeague(store).reviews()
+
+
+from .agent_queue import AgentQueue
+class AgentBatchStart(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    source:str=Field(min_length=1,max_length=1000)
+    currency:str
+    csv_text:str=Field(min_length=1,max_length=2000000)
+    strategy:str='Trend continuation'
+    initial:float=Field(default=10000,ge=1,le=100000000)
+class AgentDrain(BaseModel):
+    workers:int=Field(default=4,ge=1,le=8)
+@app.get('/api/agent-batches',dependencies=[Depends(guard)])
+def agent_batches():return AgentQueue(store).history()
+@app.post('/api/agent-batches/start',dependencies=[Depends(guard)])
+def agent_batch_start(r:AgentBatchStart):
+    try:return AgentQueue(store).start(**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.get('/api/agent-batches/{bid}',dependencies=[Depends(guard)])
+def agent_batch_status(bid:str):
+    try:return AgentQueue(store).status(bid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/agent-batches/{bid}/drain',dependencies=[Depends(guard)])
+def agent_batch_drain(bid:str,r:AgentDrain):
+    try:return AgentQueue(store).drain(bid,r.workers)
+    except Rejected as e:raise HTTPException(409,str(e))
