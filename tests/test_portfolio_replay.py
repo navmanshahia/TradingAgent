@@ -69,3 +69,27 @@ def test_concurrent_replay_retry_stress(tmp_path):
             assert all(x['cursor']==i+1 for x in rs)
     acct=CurrencyLedger(s).status(out['account_id'])
     assert acct['event_count']==16 and acct['reconciles']
+
+
+def test_promoted_research_parameters_frozen_for_later_paper_replay(tmp_path,monkeypatch):
+    from nexus.evolution import EvolutionLab,config
+    import nexus.evolution as evo
+    from test_historical import csv_fixture
+    s=Store(str(tmp_path/'champion.db'));lab=EvolutionLab(s);p=lab.create('AAPL','USD','Trend continuation');pid=p['id']
+    def metrics(bars,params,initial,stress=False):
+        v=.01 if params==config('Trend continuation') else .03
+        return {'net_return':v,'net_pnl':v*initial,'max_drawdown':.01,'trades':12,'score':v-.01,'profit_factor':2}
+    monkeypatch.setattr(evo,'_run',metrics)
+    train=csv_fixture(120);test=train.replace('2025-01-02','2025-01-03')
+    pr=lab.propose(pid,train,'fixture',['EMA crossover']);ev=lab.evaluate(pid,pr['id'],test,'fixture',auto_promote=True)
+    a=args();a['synthetic']=False;a['assets']=a['assets'][:1];a['assets'][0].update(symbol='AAPL',source='later fixture',csv_text=csv_fixture(65),research_profile_id=pid)
+    bars=fixture('AAPL',65);a['fx']=[{'asof':b.time,'usd_cad':1.4,'source':'fixture'} for b in bars]
+    r=PortfolioReplay(s)
+    with pytest.raises(Rejected,match='strictly follow'):r.start(**a)
+    a['assets'][0]['csv_text']=a['assets'][0]['csv_text'].replace('2025-01-02','2025-01-06')
+    a['fx']=[x|{'asof':x['asof'].replace('2025-01-02','2025-01-06')} for x in a['fx']]
+    out=r.start(**a);asset=out['assets'][0]
+    assert asset['research_version_id']==ev['promoted_version'] and asset['paper_parameters']==ev['candidate']
+    lab.control(pid,'rollback',p['active_version'])
+    assert r.status(out['id'])['assets'][0]['research_version_id']==ev['promoted_version']
+    assert not out['authorization'] and not s.rows('orders')

@@ -680,6 +680,7 @@ class ReplayAsset(BaseModel):
     timestamp_label:str='open'
     adjustment_policy:str='unknown'
     corporate_action_source:str=''
+    research_profile_id:str|None=None
 class ReplayFX(BaseModel):
     asof:str
     usd_cad:float=Field(ge=.1,le=10)

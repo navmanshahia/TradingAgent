@@ -18,11 +18,14 @@ class PortfolioReplay:
     def start(self,name,base_currency,initial_cash,assets,fx,mode='observation',experimental=False,synthetic=False,seed=42,bar_count=120):
         if mode not in ('observation','experiment') or (mode=='experiment' and not experimental):raise Rejected('Explicit paper experiment consent required')
         if not 1<=len(assets)<=8 or not 31<=bar_count<=1000 or not 0<=seed<=1000000:raise Rejected('Invalid replay bounds')
-        rows={};meta=[];clock=None;seen=set()
+        rows={};meta=[];clock=None;seen=set();profiles={}
         for item in assets:
             sym=item['symbol'];cur=item['currency'];sector=item['sector'].strip().casefold();strategy=item['strategy']
             if not re.fullmatch(r'[A-Z0-9.\-]{1,15}',sym) or sym in seen or cur not in ('CAD','USD') or not sector or len(sector)>100 or strategy not in RULES:raise Rejected('Invalid unique asset metadata or technical strategy')
             seen.add(sym);audit_result=None
+            if item.get('research_profile_id'):
+                if synthetic or mode!='experiment' or not experimental:raise Rejected('Research champion use requires an explicit historical paper experiment')
+                profiles[sym]=item['research_profile_id']
             if synthetic:
                 if not sym.startswith('DEMO'):raise Rejected('Synthetic symbols must start with DEMO')
                 if item.get('csv_text'):raise Rejected('Synthetic experiments do not accept historical data')
@@ -49,6 +52,18 @@ class PortfolioReplay:
         rid=uuid.uuid4().hex;state={'cursor':0,'state':'running','curve':[],'decisions':[]}
         before=(datetime.fromisoformat(clock[0])-timedelta(microseconds=1)).isoformat()
         with self.s.tx() as c:
+            # Freeze a qualifying promoted research version before creating the paper account.
+            from .evolution import EvolutionLab,fingerprint
+            lab=EvolutionLab(self.s)
+            for a in meta:
+                if a['symbol'] not in profiles:continue
+                profile=lab._active(c,profiles[a['symbol']]);v=lab._version(c,profile['active_version'])
+                if profile['symbol']!=a['symbol'] or profile['currency']!=a['currency'] or not v['evaluation_id'] or v['rule_hash']!=fingerprint():raise Rejected('Compatible, currently promoted research version required')
+                e=c.execute('SELECT payload,test_end FROM evolution_evaluations WHERE id=?',(v['evaluation_id'],)).fetchone()
+                if not e:raise Rejected('Missing qualifying research evaluation')
+                result=json.loads(e['payload'])
+                if not result.get('eligible') or result.get('promoted_version')!=v['id'] or not e['test_end'] or clock[0]<=e['test_end']:raise Rejected('Paper evaluation must strictly follow the promoted version holdout')
+                a['strategy']=v['parameters']['strategy'];a['paper_parameters']=v['parameters'];a['research_version_id']=v['id'];a['research_holdout_end']=e['test_end']
             # Initial valuation uses the first supplied scenario FX rate, never a later rate.
             account=self.ledger.create(name,base_currency,initial_cash,rates[0]['usd_cad'],before,'initial scenario FX: '+rates[0]['source'][:970],execution_mode='managed',conn=c)
             m={'id':rid,'account_id':account['id'],'name':name,'mode':mode,'synthetic':synthetic,'assets':meta,'bars':len(clock),'start':clock[0],'end':clock[-1],'fx_sha256':digest(rates),'initial_base_cents':account['initial_base_cents'],'base_currency':base_currency,'authorization':False,'warning':'Local scenario only; FX and prices unverified. Exact synchronized bars required; supplied FX is assumed available at bar opening and held constant until close. No settlement, exchange-calendar verification or broker orders.'}
@@ -95,15 +110,16 @@ class PortfolioReplay:
                     sym=a['symbol'];prefix=[Bar(**b) for b in data['rows'][sym][:i+1]]
                     if not signal(a['strategy'],prefix):continue
                     acct=self.ledger._load(c,aid);eq=self.ledger._value(acct)[0];cur=a['currency'];base=acct['base_currency'];rate=acct['usd_cad']
-                    close=amount(prefix[-1].close);cap=max(close+1,round(close*1.01));distance=max(1,round(indicators(prefix)['atr']*150));stop=close-distance
-                    target=cap+2*(cap-stop)
+                    params=a.get('paper_parameters',{});atr=params.get('atr_multiplier',1.5);rr=params.get('reward_risk',2);hold=params.get('max_hold',30)
+                    close=amount(prefix[-1].close);cap=max(close+1,round(close*1.01));distance=max(1,round(indicators(prefix)['atr']*atr*100));stop=close-distance
+                    target=cap+round(rr*(cap-stop))
                     reserved=sum(x['reserved'] for x in acct['pending'].values() if x['currency']==cur)
                     native_eq=conv(eq,base,cur,rate)
                     qty=max(0,min((acct['cash'][cur]-reserved-100)//cap,native_eq//10//cap,(native_eq//200-200)//max(1,cap-stop),prefix[-1].volume//100))
                     reason='observed only'
                     if m['mode']=='experiment' and not halted and qty>0 and stop>0:
                         try:
-                            self.ledger.queue(aid,'entry-'+str(i).zfill(6)+'-'+sym,sym,qty,cap/100,stop/100,target/100,conn=c,run_id=rid)
+                            self.ledger.queue(aid,'entry-'+str(i).zfill(6)+'-'+sym,sym,qty,cap/100,stop/100,target/100,max_bars=hold,conn=c,run_id=rid)
                             reason='queued next-opening proposal'
                         except Rejected as exc:reason=str(exc)
                     s['decisions'].append({'asof':fx['asof'],'symbol':sym,'reason':reason})
