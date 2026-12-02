@@ -817,3 +817,63 @@ def market_chart(r:ResearchChart):
 def market_options(r:OptionChain):
     try:return research_chain(**r.model_dump())
     except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+
+
+from .forward_paper import ForwardPaper
+class ForwardPaperStart(BaseModel):
+    symbol:str
+    currency:str='USD'
+    sector:str
+    exchange:str='XNYS'
+    interval:str='5min'
+    entitlement:str='delayed'
+    strategy:str='Trend continuation'
+    initial:float=Field(default=10000,ge=1,le=100000000)
+    experimental:bool=False
+    provider_open_labels:bool=False
+    research_profile_id:str|None=None
+@app.get('/api/forward-paper',dependencies=[Depends(guard)])
+def forward_history():return ForwardPaper(store).history()
+@app.post('/api/forward-paper/start',dependencies=[Depends(guard)])
+def forward_start(r:ForwardPaperStart):
+    try:return ForwardPaper(store).create(**r.model_dump())
+    except (ValueError,TypeError,KeyError,OverflowError) as e:raise HTTPException(409,str(e))
+@app.get('/api/forward-paper/{rid}',dependencies=[Depends(guard)])
+def forward_status(rid:str):
+    try:return ForwardPaper(store).status(rid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/forward-paper/{rid}/control',dependencies=[Depends(guard)])
+def forward_control(rid:str,r:PortfolioReplayControl):
+    try:return ForwardPaper(store).control(rid,r.action)
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.post('/api/forward-paper/{rid}/tick',dependencies=[Depends(guard)])
+def forward_tick(rid:str):
+    try:return ForwardPaper(store).tick(rid)
+    except (ValueError,TypeError,KeyError,OverflowError) as e:raise HTTPException(409,str(e))
+
+
+from .watchlists import Watchlists
+class WatchlistSave(BaseModel):
+    name:str
+    symbols:list[str]=Field(min_length=1,max_length=50)
+    interval:str='5min'
+    entitlement:str='delayed'
+    wid:str|None=None
+class WatchlistScreen(BaseModel):
+    min_matches:int=Field(default=0,ge=0,le=20)
+    min_relative_volume:float=Field(default=0,ge=0)
+    sort_by:str='matches'
+@app.get('/api/watchlists',dependencies=[Depends(guard)])
+def watchlist_history():return Watchlists(store).history()
+@app.post('/api/watchlists/save',dependencies=[Depends(guard)])
+def watchlist_save(r:WatchlistSave):
+    try:return Watchlists(store).save(**r.model_dump())
+    except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/watchlists/{wid}/screen',dependencies=[Depends(guard)])
+def watchlist_screen(wid:str,r:WatchlistScreen):
+    try:return Watchlists(store).screen(wid,**r.model_dump())
+    except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/watchlists/{wid}/remove',dependencies=[Depends(guard)])
+def watchlist_remove(wid:str):
+    try:return Watchlists(store).remove(wid)
+    except Rejected as e:raise HTTPException(409,str(e))

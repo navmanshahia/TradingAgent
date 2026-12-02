@@ -102,3 +102,10 @@ def migrate(c):
 
     c.execute('CREATE TABLE IF NOT EXISTS global_exposure_policy(id TEXT PRIMARY KEY,payload TEXT NOT NULL)')
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(17)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS forward_paper(id TEXT PRIMARY KEY,account_id TEXT UNIQUE NOT NULL REFERENCES mc_accounts(id),created TEXT NOT NULL,meta TEXT NOT NULL,state TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS forward_observations(run_id TEXT NOT NULL REFERENCES forward_paper(id),asof TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(run_id,asof))')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(18)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS watchlists(id TEXT PRIMARY KEY,updated TEXT NOT NULL,payload TEXT NOT NULL)')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(19)')

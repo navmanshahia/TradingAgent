@@ -106,8 +106,10 @@ class CurrencyLedger:
         key(oid);payload=dump(intent)
         with (nullcontext(conn) if conn is not None else self.s.tx()) as c:
             owner=c.execute('SELECT id FROM portfolio_replays WHERE account_id=?',(aid,)).fetchone()
-            if owner and owner[0]!=run_id:raise Rejected('Replay-owned paper account')
-            if run_id and (not owner or owner[0]!=run_id):raise Rejected('Invalid replay ownership')
+            forward=c.execute('SELECT id FROM forward_paper WHERE account_id=?',(aid,)).fetchone()
+            owner=owner or forward
+            if owner and owner[0]!=run_id:raise Rejected('Replay-owned or forward-owned paper account')
+            if run_id and (not owner or owner[0]!=run_id):raise Rejected('Invalid paper run ownership')
             s=self._load(c,aid)
             old=c.execute('SELECT intent,result FROM mc_events WHERE account_id=? AND id=?',(aid,oid)).fetchone()
             if old:
