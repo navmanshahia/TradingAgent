@@ -213,3 +213,28 @@ def sec_submissions(cik:str):
     from .providers import SECSubmissions,ProviderUnavailable
     try: return SECSubmissions(os.getenv('SEC_USER_AGENT')).fetch(cik)
     except ProviderUnavailable as e: raise HTTPException(503,str(e))
+
+
+# Historical research is deliberately isolated from synthetic and broker ledgers.
+from .historical import historical_research, STRATEGIES as HISTORICAL_STRATEGIES
+class HistoricalResearch(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    source:str=Field(min_length=1,max_length=1000)
+    currency:str
+    csv_text:str=Field(min_length=1,max_length=2000000)
+    candidates:list[str]=Field(min_length=1,max_length=20)
+    initial:float=Field(default=10000,ge=1,le=100000000)
+    fee:float=Field(default=1,ge=0,le=100)
+    slippage_bps:float=Field(default=5,ge=0,le=100)
+    max_hold:int=Field(default=30,ge=1,le=500)
+    train_bars:int=Field(default=100,ge=30,le=1000)
+    test_bars:int=Field(default=50,ge=31,le=1000)
+    embargo:int=Field(default=5,ge=1,le=100)
+    mode:str='walk_forward'
+@app.get('/api/historical/strategies',dependencies=[Depends(guard)])
+def historical_strategies():
+    return {'strategies':HISTORICAL_STRATEGIES,'autonomous_eligible':False}
+@app.post('/api/historical/research',dependencies=[Depends(guard)])
+def historical_run(r:HistoricalResearch):
+    try: return historical_research(store,**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e: raise HTTPException(400,str(e))
