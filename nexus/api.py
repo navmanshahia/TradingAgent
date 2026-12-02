@@ -559,3 +559,17 @@ def health():
         with store.tx() as c:c.execute('SELECT 1').fetchone()
     except Exception:raise HTTPException(503,'Local database unavailable')
     return {'status':'ok','environment':'LOCAL PAPER ONLY'}
+
+
+from .distributed import DistributedResearch,WakeQueue
+from .research_graph import run_graph
+@app.post('/api/agent-batches/{bid}/dispatch',dependencies=[Depends(guard)])
+def agent_dispatch(bid:str):
+    try:return DistributedResearch(store,WakeQueue.configured()).dispatch(bid)
+    except ProviderUnavailable as e:raise HTTPException(503,str(e))
+    except (Rejected,ValueError) as e:raise HTTPException(409,str(e))
+@app.post('/api/agent-batches/{bid}/graph',dependencies=[Depends(guard)])
+def agent_graph(bid:str):
+    try:return run_graph(store,bid)
+    except ProviderUnavailable as e:raise HTTPException(503,str(e))
+    except Rejected as e:raise HTTPException(409,str(e))

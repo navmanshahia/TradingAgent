@@ -73,13 +73,16 @@ class AgentQueue:
     def history(self):
         with self.s.tx() as c:ids=[x[0] for x in c.execute('SELECT id FROM research_agent_batches ORDER BY created DESC LIMIT 30')]
         return [self.status(i) for i in ids]
-    def claim(self,bid,lease_seconds=120):
-        if not 1<=lease_seconds<=600:raise Rejected('Invalid lease')
+    def claim(self,bid,lease_seconds=120,agent=None):
+        if not 1<=lease_seconds<=600 or (agent is not None and (type(agent) is not int or not 1<=agent<=25)):raise Rejected('Invalid lease or role')
         with self.s.tx() as c:
             r=self._batch(c,bid);t=time.time()
             c.execute("UPDATE research_agent_jobs SET state=CASE WHEN attempts>=3 THEN 'dead' ELSE 'queued' END,lease=NULL,token=NULL,error='worker lease expired' WHERE batch_id=? AND state='running' AND lease<=?",(bid,t))
             if c.execute("SELECT 1 FROM research_agent_jobs WHERE batch_id=? AND state='dead'",(bid,)).fetchone():return None
-            j=c.execute("SELECT agent FROM research_agent_jobs WHERE batch_id=? AND state='queued' AND (agent!=12 OR NOT EXISTS(SELECT 1 FROM research_agent_jobs WHERE batch_id=? AND agent!=12 AND state!='done')) ORDER BY agent LIMIT 1",(bid,bid)).fetchone()
+            query="SELECT agent FROM research_agent_jobs WHERE batch_id=? AND state='queued' AND (agent!=12 OR NOT EXISTS(SELECT 1 FROM research_agent_jobs WHERE batch_id=? AND agent!=12 AND state!='done'))"
+            args=(bid,bid)
+            if agent is not None:query+=' AND agent=?';args+=(agent,)
+            j=c.execute(query+' ORDER BY agent LIMIT 1',args).fetchone()
             if not j:return None
             agent=j[0];token=uuid.uuid4().hex
             c.execute("UPDATE research_agent_jobs SET state='running',attempts=attempts+1,lease=?,token=? WHERE batch_id=? AND agent=?",(t+lease_seconds,token,bid,agent))
@@ -94,8 +97,8 @@ class AgentQueue:
             else:
                 c.execute("UPDATE research_agent_jobs SET state='done',result=?,error=NULL,lease=NULL,token=NULL WHERE batch_id=? AND agent=?",(dump(result),job['batch_id'],job['agent']))
             return True
-    def work(self,bid):
-        j=self.claim(bid)
+    def work(self,bid,agent=None):
+        j=self.claim(bid,agent=agent)
         if not j:return False
         started=time.perf_counter()
         try:
