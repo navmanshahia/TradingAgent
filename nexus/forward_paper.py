@@ -133,7 +133,7 @@ class ForwardPaper:
                         except Rejected as e:entry=str(e)
                     else:entry='proposal expired or halted'
                 outcome=self.l.advance(aid,'fwd-bar-'+str(s['processed']),b.time,1.0,p['source'],[{'symbol':m['symbol'],'currency':m['currency'],'sector':m['sector'],'open':b.open,'high':b.high,'low':b.low,'close':b.close,'volume':b.volume}],conn=c,run_id=rid)
-                obs={'asof':b.time,'opening':o.isoformat(),'received_at':stamp,'snapshot_id':p['id'],'entry_decision':entry,'outcome':outcome['details'],'bar_hash':digest(b.__dict__)}
+                obs={'asof':b.time,'opening':o.isoformat(),'received_at':stamp,'snapshot_id':p['id'],'entry_decision':entry,'outcome':outcome['details'],'bar_hash':digest(b.__dict__),'bar':b.__dict__.copy(),'source':p['source']}
                 c.execute('INSERT INTO forward_observations VALUES(?,?,?)',(rid,b.time,dump(obs)))
                 s['last_open']=o.isoformat();s['processed']+=1;outcomes.append(obs)
             # Decide only on newest received bar, never on each historical bar in a batch.

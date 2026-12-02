@@ -112,3 +112,6 @@ def migrate(c):
 
     c.execute('CREATE TABLE IF NOT EXISTS financial_feed_snapshots(id TEXT PRIMARY KEY,symbol TEXT NOT NULL,kind TEXT NOT NULL,received TEXT NOT NULL,payload TEXT NOT NULL)')
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(20)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS online_learning(id TEXT PRIMARY KEY,profile_id TEXT UNIQUE NOT NULL REFERENCES evolution_profiles(id),run_id TEXT NOT NULL REFERENCES forward_paper(id),created TEXT NOT NULL,meta TEXT NOT NULL,state TEXT NOT NULL,lease REAL,token TEXT)')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(21)')
