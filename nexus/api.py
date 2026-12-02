@@ -550,3 +550,12 @@ def currency_buy(aid:str,r:CurrencyBuy):
 def currency_sell(aid:str,r:CurrencySell):
     try:return CurrencyLedger(store).sell(aid,**r.model_dump())
     except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+
+
+@app.get('/healthz')
+def health():
+    # No financial data or secrets exposed. Database connectivity only.
+    try:
+        with store.tx() as c:c.execute('SELECT 1').fetchone()
+    except Exception:raise HTTPException(503,'Local database unavailable')
+    return {'status':'ok','environment':'LOCAL PAPER ONLY'}
