@@ -31,14 +31,32 @@ def portfolio_report(store):
                 'halted':c.execute("SELECT value FROM settings WHERE key='halt'").fetchone()[0]=='true',
                 'warning':'Unmarked equity is a cost-basis proxy. Historical experiments are not aggregated across currencies or combined with the main portfolios.'}
 
+def email_report(result,*,smtp_factory=None):
+    """Explicit opt-in CLI delivery; no network in normal reporting."""
+    import os,ssl,smtplib
+    from email.message import EmailMessage
+    host=os.getenv('NEXUS_SMTP_HOST');user=os.getenv('NEXUS_SMTP_USER');password=os.getenv('NEXUS_SMTP_PASSWORD')
+    sender=os.getenv('NEXUS_REPORT_FROM');recipient=os.getenv('NEXUS_REPORT_TO')
+    if not all((host,user,password,sender,recipient)):raise ValueError('Configure SMTP host, user, password, sender and recipient locally')
+    if any('\n' in x or '\r' in x for x in (host,user,sender,recipient)):raise ValueError('Invalid SMTP configuration')
+    port=int(os.getenv('NEXUS_SMTP_PORT','465'))
+    if not 1<=port<=65535:raise ValueError('Invalid SMTP port')
+    message=EmailMessage();message['Subject']='QUANT NEXUS paper portfolio report';message['From']=sender;message['To']=recipient
+    message.set_content('Local paper-only report attached. Unmarked equity may be a cost-basis proxy; not a market-performance claim.')
+    message.add_attachment(result.encode('utf-8'),maintype='application',subtype='json',filename='nexus-report.json')
+    factory=smtp_factory or smtplib.SMTP_SSL
+    with factory(host,port,timeout=20,context=ssl.create_default_context()) as server:
+        server.login(user,password);server.send_message(message)
+
 def main():
     import argparse
     from pathlib import Path
     from .store import Store
-    p=argparse.ArgumentParser(description='Export a local QUANT NEXUS report');p.add_argument('--db');p.add_argument('--output');a=p.parse_args()
+    p=argparse.ArgumentParser(description='Export a local QUANT NEXUS report');p.add_argument('--db');p.add_argument('--output');p.add_argument('--email',action='store_true',help='Send explicitly configured TLS SMTP report');a=p.parse_args()
     result=json.dumps(portfolio_report(Store(a.db)),indent=2,allow_nan=False)
     if a.output:
         path=Path(a.output)
         with path.open('x',encoding='utf-8') as f:f.write(result+'\n')
-    else:print(result)
+    elif not a.email:print(result)
+    if a.email:email_report(result)
 if __name__=='__main__': main()

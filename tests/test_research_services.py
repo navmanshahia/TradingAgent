@@ -42,3 +42,33 @@ def test_ollama_opt_in_and_loopback(monkeypatch):
         assert not r['authorization'] and r['paid_api_cost_usd']==0
     with httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(500))) as c:
         with pytest.raises(ProviderUnavailable):advisory('local-model','Explain',{},client=c)
+
+
+def test_report_mail_explicit_tls(monkeypatch):
+    from nexus.reporting import email_report
+    for k,v in {'NEXUS_SMTP_HOST':'smtp.example.test','NEXUS_SMTP_USER':'user','NEXUS_SMTP_PASSWORD':'dummy','NEXUS_REPORT_FROM':'from@example.test','NEXUS_REPORT_TO':'to@example.test'}.items():monkeypatch.setenv(k,v)
+    seen={}
+    class SMTP:
+        def __init__(self,host,port,timeout,context):seen['host']=host;seen['port']=port;assert context.check_hostname
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def login(self,user,password):assert user=='user' and password=='dummy'
+        def send_message(self,message):seen['message']=message
+    email_report('{"environment":"LOCAL PAPER ONLY"}',smtp_factory=SMTP)
+    assert seen['port']==465 and seen['message']['To']=='to@example.test'
+    assert next(seen['message'].iter_attachments()).get_filename()=='nexus-report.json'
+
+def test_research_services_api_and_ui(tmp_path,monkeypatch):
+    import importlib
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv('NEXUS_DB',str(tmp_path/'api.db'));monkeypatch.delenv('NEXUS_TOKEN',raising=False)
+    monkeypatch.delenv('NEXUS_ENABLE_OLLAMA',raising=False)
+    import nexus.api as a
+    a=importlib.reload(a)
+    with TestClient(a.app) as c:
+        html=c.get('/').text
+        assert all('id="'+x+'"' in html for x in ('histpaper','scanner','riskreport','localai'))
+        assert c.get('/api/reports/portfolio').json()['all_cash_reconciles']
+        items=[{'symbol':'AAPL','source':'fixture','currency':'USD','csv_text':csv_fixture(65)}]
+        assert c.post('/api/scanner/research',json={'items':items,'asof':'2025-01-02T15:15:00+00:00'}).status_code==200
+        assert c.post('/api/ai/local/advisory',json={'model':'local','question':'Explain','context':{}}).status_code==503

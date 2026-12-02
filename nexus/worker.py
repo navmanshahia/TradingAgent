@@ -19,7 +19,11 @@ def main():
             if a.historical_run: HistoricalPaper(store).step(a.historical_run)
             elif r: auto.step(r[0])
         except Exception:
-            logging.exception('Worker step failed; pausing synthetic entries')
+            logging.exception('Worker step failed; pausing affected experiment')
+            if a.historical_run:
+                try: HistoricalPaper(store).control(a.historical_run,'pause')
+                except Exception: logging.exception('Historical pause failed; worker stopping')
+                return
             with store.tx() as c:
                 if not a.historical_run: c.execute("UPDATE auto_runs SET state='paused',pending=NULL,updated=? WHERE state='running'",(now(),))
                 store.event(c,'worker_failure',{'reason':'step failed; runs paused'})
