@@ -18,10 +18,10 @@ export function Shell({children}){
  },[token]);
  useEffect(()=>{let active=true;Promise.all([call('/openapi.json'),call('/api/auth/mode')]).then(([s,m])=>{if(active){setSchema(s);setMode(m);setError('')}}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[call]);
  useEffect(()=>{let active=true;call('/api/auth/whoami').then(v=>{if(active)setPrincipal(v)}).catch(()=>{if(active)setPrincipal(null)});return()=>{active=false}},[call]);
- async function login(e){e.preventDefault();const f=new FormData(e.currentTarget);setError('');try{
+ async function login(e){e.preventDefault();const form=e.currentTarget;const f=new FormData(form);form.reset();setError('');try{
    if(mode?.session_auth){const r=await call('/api/auth/login','POST',{username:f.get('username')||'',token:f.get('token'),otp:f.get('otp')||''});setToken(r.access_token)}
    else{await call('/api/status','GET',undefined,f.get('token'));setToken(f.get('token'))}
-   e.currentTarget?.reset();setRevision(x=>x+1)
+   setRevision(x=>x+1)
  }catch(err){setError(err.message)}}
  async function logout(){try{if(mode?.session_auth)await call('/api/auth/logout','POST',{})}catch{}setToken('');setPrincipal(null);setRevision(x=>x+1)}
  return <Context.Provider value={{call,schema,principal,revision,changed:()=>setRevision(x=>x+1)}}><div className="app">
