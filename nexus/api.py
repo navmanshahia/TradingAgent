@@ -909,3 +909,32 @@ def financial_import_news(rid:str):
 def financial_import_reviewed(rid:str,r:ReviewedFeedImport):
     try:return FinancialFeeds(store).import_reviewed(rid,[x.model_dump(exclude_none=True) for x in r.records])
     except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
+
+
+from .online_learning import OnlineLearning
+class OnlineLearningStart(BaseModel):
+    profile_id:str
+    run_id:str
+    strategies:list[str]=Field(min_length=1,max_length=4)
+    train_bars:int=Field(default=200,ge=100,le=500)
+    holdout_bars:int=Field(default=100,ge=100,le=500)
+    auto_promote:bool=False
+    consent:bool=False
+@app.get('/api/online-learning',dependencies=[Depends(guard)])
+def online_learning_history():return OnlineLearning(store).history()
+@app.post('/api/online-learning/start',dependencies=[Depends(guard)])
+def online_learning_start(r:OnlineLearningStart):
+    try:return OnlineLearning(store).create(**r.model_dump())
+    except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
+@app.get('/api/online-learning/{jid}',dependencies=[Depends(guard)])
+def online_learning_status(jid:str):
+    try:return OnlineLearning(store).status(jid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/online-learning/{jid}/control',dependencies=[Depends(guard)])
+def online_learning_control(jid:str,r:PortfolioReplayControl):
+    try:return OnlineLearning(store).control(jid,r.action)
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.post('/api/online-learning/{jid}/step',dependencies=[Depends(guard)])
+def online_learning_step(jid:str):
+    try:return OnlineLearning(store).step(jid)
+    except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
