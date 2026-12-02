@@ -33,7 +33,7 @@ def allowed(role,method,path):
         return path in READ_EXACT or any(path.startswith(p) and '/' not in path[len(p):] and path[len(p):] for p in READ_PREFIX)
     if method=='POST' and path=='/api/auth/logout':return True
     if role=='researcher' and method=='POST':
-        return path in RESEARCH_POST or bool(re.fullmatch(r'/api/agent-batches/[A-Za-z0-9_-]+/drain',path))
+        return path in RESEARCH_POST or bool(re.fullmatch(r'/api/agent-batches/[A-Za-z0-9_-]+/(drain|graph|dispatch)',path))
     return False
 
 class RoleSessions:
