@@ -81,3 +81,13 @@ def migrate(c):
     c.execute('CREATE TABLE IF NOT EXISTS rbac_sessions(token_hash TEXT PRIMARY KEY,username TEXT NOT NULL,expires INTEGER NOT NULL,fingerprint TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS rbac_rate(bucket INTEGER PRIMARY KEY,attempts INTEGER NOT NULL)')
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(13)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS evolution_profiles(id TEXT PRIMARY KEY,symbol TEXT NOT NULL,currency TEXT NOT NULL,initial_cents INTEGER NOT NULL,active_version TEXT NOT NULL,state TEXT NOT NULL,rule_hash TEXT NOT NULL,created TEXT NOT NULL,UNIQUE(symbol,currency))')
+    c.execute('CREATE TABLE IF NOT EXISTS evolution_versions(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES evolution_profiles(id),parent_id TEXT REFERENCES evolution_versions(id),created TEXT NOT NULL,parameters TEXT NOT NULL,evaluation_id TEXT UNIQUE,rule_hash TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS evolution_proposals(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES evolution_profiles(id),base_version TEXT NOT NULL REFERENCES evolution_versions(id),created TEXT NOT NULL,payload TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS evolution_evaluations(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES evolution_profiles(id),proposal_id TEXT UNIQUE NOT NULL REFERENCES evolution_proposals(id),test_start TEXT,test_end TEXT,created TEXT NOT NULL,payload TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS evolution_events(id TEXT PRIMARY KEY,profile_id TEXT NOT NULL REFERENCES evolution_profiles(id),created TEXT NOT NULL,kind TEXT NOT NULL,details TEXT NOT NULL)')
+    for table in ('evolution_versions','evolution_proposals','evolution_evaluations','evolution_events'):
+        for op in ('UPDATE','DELETE'):
+            c.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_immutable_{op.lower()} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'Research registry append-only'); END")
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(14)')
