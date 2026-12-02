@@ -32,7 +32,7 @@ class AlphaVantageDaily:
                 bars.append(Bar(ts,*[float(row[k]) for k in ('1. open','2. high','3. low','4. close')],int(row['5. volume'])))
             return validate(bars)
         except ProviderUnavailable: raise
-        except (httpx.HTTPError,ValueError,KeyError,TypeError,OverflowError) as exc: raise ProviderUnavailable('Historical data request failed; no synthetic fallback') from None
+        except (httpx.HTTPError,ValueError,KeyError,TypeError,OverflowError) as exc: raise ProviderUnavailable('Historical data request failed ('+type(exc).__name__+'); no synthetic fallback') from None
 
 def status():
     return {'local_simulation':'available','alpha_vantage_daily':'configured, unverified' if os.getenv('ALPHA_VANTAGE_API_KEY') else 'missing credentials','webull_paper':'read-only US sandbox SDK diagnostic available locally; unverified; order adapter absent','real_money':'unsupported by design','openai':'not implemented; paid budget locked at zero','anthropic':'not required; no adapter','ollama':'not implemented','autonomous_local':'available: synthetic experiments only','news':'imported research evidence only','options':'imported research evidence only','sec_submissions':'configured, unverified' if os.getenv('SEC_USER_AGENT') else 'set SEC_USER_AGENT locally'}

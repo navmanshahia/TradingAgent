@@ -10,3 +10,6 @@ Modified: `nexus/engine.py`, `migrations.py`, `stream.py`, `api.py`, `providers.
 4. Complete real data adapters, independent scheduled agents, remaining event-strategy backtests, advanced risk, CAD/USD, research, UI, optional model and reporting, production architecture and independent audit. Default paid AI budget $0. No Claude dependency.
 
 Known blockers: external authorized data/credentials, Canadian Webull eligibility, browser navigation restriction in current environment. No production readiness or statistical profitability claim.
+
+## Research increment continuation
+New historical research is isolated from the existing ledger; see `nexus/historical.py`, `/api/historical/research`, `tests/test_historical.py`. All event strategies stay research-only. Verify CI before merging, investigate any provider contract failure without weakening tests, then build the persisted stepwise replay runner, unified pending state machine, and real licensed data ingestion. Do not confuse independent replay risk gates with a global production risk clock.

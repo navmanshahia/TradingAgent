@@ -19,3 +19,6 @@ Verified continuation of v0.3, **not a v1.0 release**. 53 baseline tests and 67 
 
 ## Remaining critical work
 Authorized live/historical market data wired to isolated execution, replay-specific risk clock and exchange calendar, true residual multi-bar fills, broker reconciliation and sandbox order adapter, validated real-data strategies, independent concurrent scheduling, agent live evidence integration, CAD/USD accounting, advanced protective exits, full research pipeline, 20-page Next.js dashboard, optional AI, automated reports, security and production deployment. Do not claim these are complete. See HANDOFF.md.
+
+## v0.5 research candidate
+Added isolated explicit-source historical research API, all 20 strategies as backtest hypotheses, chronological rolling walk-forward with embargo, historical-time daily and drawdown gates for isolated research, dataset/evidence provenance hashes, and tests. The existing synthetic trading engine and its wall-clock limits remain unchanged. CI is required before acceptance. External market feeds, Webull execution, independent agents, production risk/FX, UI, reporting and deployment remain pending.
