@@ -15,3 +15,7 @@ Official Webull docs reviewed: https://developer.webull.com/apis/docs/authentica
 - SEC: https://www.sec.gov/search-filings/edgar-application-programming-interfaces and https://www.sec.gov/edgar/searchedgar/accessing-edgar-data . `SECSubmissions` performs read-only recent filings metadata lookup with identifying User-Agent, fixed host, no redirect, verified CIK response and timezone-aware acceptance timestamp. HTTP contract mock tested. No direct holdings parser, historical archive traversal or automatic evidence ingestion.
 - Bank of Canada Valet reference reviewed: https://www.bankofcanada.ca/valet/docs . No FX adapter/ledger implemented.
 - Other data providers, continuous scanning, actual market-data execution, Ollama/OpenAI remain pending. No paid services or credentials were used.
+
+## v0.8 update
+- Alpha Vantage intraday polling and OpenAI Responses advisory are opt-in and mock-tested. See README.md and RELEASE_STATUS.md. Official docs: https://www.alphavantage.co/documentation/ and https://developers.openai.com/api/reference/resources/responses/methods/create. No live request was performed.
+- Webull official Trading API examples describe v3 sandbox order methods, but the official SDK country list (https://github.com/webull-inc/webull-openapi-python-sdk) does not list Canada. Existing read-only US sandbox diagnostic retained; order mutation remains disabled. Confirm eligibility with Webull directly, never send credentials to ChatGPT or commit them.
