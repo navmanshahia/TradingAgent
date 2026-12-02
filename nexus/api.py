@@ -12,14 +12,48 @@ from .agents import evaluate,NAMES
 from .replay import backtest
 from .stream import Tape
 from .research import holdout,tournament,save_experiment,save_agents,prediction,evaluate_predictions
-app=FastAPI(title='QUANT NEXUS',version='0.5.0'); store=Store(); engine=Engine(store); tape=Tape(store)
+app=FastAPI(title='QUANT NEXUS',version='0.7.0'); store=Store(); engine=Engine(store); tape=Tape(store)
 ROOT=Path(__file__).resolve().parents[1]
-# Local use only by default; optional token for API requests. No real broker path exists.
-def guard(request:Request):
-    token=os.getenv('NEXUS_TOKEN')
-    if token and not secrets.compare_digest(request.headers.get('Authorization',''),'Bearer '+token): raise HTTPException(401,'Unauthorized')
+# Local-only by default; optional single-operator session authentication.
+from .auth import Sessions,enabled as session_enabled,AuthError,AuthConfigError,RateLimit
+def origin_guard(request:Request):
     origin=request.headers.get('origin')
     if origin and origin.rstrip('/')!=str(request.base_url).rstrip('/'): raise HTTPException(403,'Cross-origin request rejected')
+def bearer(request:Request):
+    value=request.headers.get('Authorization','')
+    return value[7:] if value.startswith('Bearer ') else ''
+def guard(request:Request):
+    origin_guard(request)
+    if session_enabled():
+        try:
+            if not Sessions(store).valid(bearer(request)):raise HTTPException(401,'Session required')
+        except AuthConfigError:raise HTTPException(503,'Local session configuration invalid')
+    else:
+        token=os.getenv('NEXUS_TOKEN')
+        if token and not secrets.compare_digest(bearer(request).encode(),token.encode()):raise HTTPException(401,'Unauthorized')
+@app.middleware('http')
+async def security_headers(request:Request,call_next):
+    response=await call_next(request)
+    response.headers['X-Content-Type-Options']='nosniff'
+    response.headers['X-Frame-Options']='DENY'
+    response.headers['Referrer-Policy']='no-referrer'
+    response.headers['Cache-Control']='no-store'
+    return response
+class LocalLogin(BaseModel):
+    token:str=Field(min_length=1,max_length=256)
+    otp:str=Field(min_length=6,max_length=6)
+@app.get('/api/auth/mode',dependencies=[Depends(origin_guard)])
+def auth_mode():return {'session_auth':session_enabled()}
+@app.post('/api/auth/login',dependencies=[Depends(origin_guard)])
+def auth_login(r:LocalLogin):
+    try:return Sessions(store).login(r.token,r.otp)
+    except RateLimit as e:raise HTTPException(429,str(e))
+    except AuthConfigError as e:raise HTTPException(503,str(e))
+    except AuthError:raise HTTPException(401,'Unauthorized')
+@app.post('/api/auth/logout',dependencies=[Depends(guard)])
+def auth_logout(request:Request):
+    if not session_enabled():raise HTTPException(409,'Session mode disabled')
+    Sessions(store).logout(bearer(request));return {'revoked':True}
 @app.get('/')
 def home(): return FileResponse(ROOT/'frontend'/'index.html')
 class ReplayRequest(BaseModel):

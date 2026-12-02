@@ -42,3 +42,5 @@ Added persisted independently leased 25-role historical research batches with co
 Risk scenario analytics added: explicit timestamped CAD/USD conversion, sector concentration, aligned return correlation, and stress cases. Separate from execution gate. Daily report CLI with at-most-once persisted dispatch and optional Telegram transport; mock tests only, no actual scheduling or delivery configured.
 
 Added four functional local dashboard sections (20 total): Shadow portfolios, Strategy learning, Agent workers, Portfolio scenarios. Extended Chromium smoke verification. Await CI; not a Next.js migration.
+
+Optional single-operator token + TOTP sessions, hashed opaque tokens, expiry/revocation, replay rejection, login throttling and credential-free audit events added. Legacy loopback mode preserved. Production RBAC, deployment and independent audit still pending.

@@ -61,3 +61,8 @@ def migrate(c):
 
     c.execute('CREATE TABLE IF NOT EXISTS report_dispatch(channel TEXT NOT NULL,day TEXT NOT NULL,state TEXT NOT NULL,created TEXT NOT NULL,error TEXT,PRIMARY KEY(channel,day))')
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(9)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS auth_sessions(token_hash TEXT PRIMARY KEY,expires INTEGER NOT NULL,config_id TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS auth_rate(bucket INTEGER PRIMARY KEY,attempts INTEGER NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS auth_totp(seed_id TEXT PRIMARY KEY,counter INTEGER NOT NULL)')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(10)')
