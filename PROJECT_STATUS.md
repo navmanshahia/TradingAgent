@@ -38,3 +38,5 @@ Additional local dashboard sections and opt-in TLS SMTP report CLI added. Histor
 Synchronized independent shadow strategy portfolios with equal capital, atomic group replay and restart, immutable research-review proposals using later nonoverlapping holdout, rule fingerprints, candidate-vs-champion results, and no automatic promotion. Await CI; live market evidence and broker execution remain unavailable.
 
 Added persisted independently leased 25-role historical research batches with concurrent workers, expiry/retry fencing, immutable input snapshots, dependency-gated adjudication and no order authorization. Not yet the distributed live autonomous trading scheduler. Await CI.
+
+Risk scenario analytics added: explicit timestamped CAD/USD conversion, sector concentration, aligned return correlation, and stress cases. Separate from execution gate. Daily report CLI with at-most-once persisted dispatch and optional Telegram transport; mock tests only, no actual scheduling or delivery configured.

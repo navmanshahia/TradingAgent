@@ -58,3 +58,6 @@ def migrate(c):
     c.execute('CREATE TABLE IF NOT EXISTS research_agent_batches(id TEXT PRIMARY KEY,created TEXT NOT NULL,meta TEXT NOT NULL,bars TEXT NOT NULL,evidence TEXT NOT NULL)')
     c.execute('CREATE TABLE IF NOT EXISTS research_agent_jobs(batch_id TEXT NOT NULL REFERENCES research_agent_batches(id),agent INTEGER NOT NULL,state TEXT NOT NULL,attempts INTEGER NOT NULL,lease REAL,token TEXT,result TEXT,error TEXT,PRIMARY KEY(batch_id,agent))')
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(8)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS report_dispatch(channel TEXT NOT NULL,day TEXT NOT NULL,state TEXT NOT NULL,created TEXT NOT NULL,error TEXT,PRIMARY KEY(channel,day))')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(9)')

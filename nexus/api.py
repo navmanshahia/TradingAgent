@@ -381,3 +381,30 @@ def agent_batch_status(bid:str):
 def agent_batch_drain(bid:str,r:AgentDrain):
     try:return AgentQueue(store).drain(bid,r.workers)
     except Rejected as e:raise HTTPException(409,str(e))
+
+
+from .portfolio_risk import portfolio_risk
+class RiskItem(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    sector:str=Field(min_length=1,max_length=100)
+    source:str=Field(min_length=1,max_length=1000)
+    currency:str
+    quantity:float=Field(gt=0,le=1000000)
+    csv_text:str=Field(min_length=1,max_length=250000)
+class RiskScenario(BaseModel):
+    items:list[RiskItem]=Field(min_length=1,max_length=20)
+    cash:dict[str,float]=Field(default_factory=dict)
+    base_currency:str='CAD'
+    usd_cad:float=Field(ge=.1,le=10)
+    fx_asof:str
+    asof:str
+    sector_cap:float=Field(default=.25,ge=.05,le=1)
+    correlation_threshold:float=Field(default=.8,ge=0,le=1)
+    max_age_hours:int=Field(default=168,ge=1,le=720)
+@app.post('/api/risk/scenario',dependencies=[Depends(guard)])
+def risk_scenario(r:RiskScenario):
+    try:return portfolio_risk(**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.get('/api/reports/dispatch-history',dependencies=[Depends(guard)])
+def dispatch_history():
+    with store.tx() as c:return [dict(r) for r in c.execute('SELECT * FROM report_dispatch ORDER BY created DESC LIMIT 100')]
