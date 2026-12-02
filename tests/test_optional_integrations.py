@@ -6,7 +6,7 @@ from nexus.cloud_ai import advisory,history
 from nexus.providers import ProviderUnavailable
 from nexus.store import Store
 
-AT=datetime(2025,1,2,16,10,tzinfo=timezone.utc)
+AT=datetime(2025,1,2,15,10,tzinfo=timezone.utc)
 def response(req):
     assert req.url.host=='www.alphavantage.co' and req.url.params['entitlement']=='realtime'
     start=datetime(2025,1,2,9,30)
