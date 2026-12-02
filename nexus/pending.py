@@ -1,6 +1,6 @@
 """Paper-only capped market/limit entry lifecycle. All writes share the existing ledger.
 Opening-only fills; prior bar volume determines a conservative liquidity proxy.
-A partial fill cancels the remaining quantity (IOC at first executable opening).
+Default partial fills cancel residual quantity; limit_gtc can retain residual across bars.
 No network, no production order transport, no claim of realistic execution quality.
 """
 import hashlib, json, re
@@ -27,7 +27,7 @@ class PendingBroker:
     def submit(self,department,symbol,kind,quantity,cap,stop,target,expires,order_id,*,conn=None):
         from .stream import check_symbol
         check_symbol(symbol)
-        if kind not in ('market','limit') or type(quantity) is not int or not 1<=quantity<=100000 or not re.fullmatch(r'[A-Za-z0-9_.-]{8,100}',order_id): raise Rejected('Invalid paper order')
+        if kind not in ('market','limit','limit_gtc') or type(quantity) is not int or not 1<=quantity<=100000 or not re.fullmatch(r'[A-Za-z0-9_.-]{8,100}',order_id): raise Rejected('Invalid paper order')
         cap,stop,target=map(cents,(cap,stop,target)); expires=utc(expires)
         intent=json.dumps([department,symbol,kind,quantity,cap,stop,target,expires],separators=(',',':'))
         with (nullcontext(conn) if conn is not None else self.s.tx()) as c:
@@ -41,9 +41,27 @@ class PendingBroker:
             if expires<=mark['asof']: raise Rejected('Expiry must follow the committed mark')
             if not all(v['fully_marked'] for v in equity_snapshot(c).values()): raise Rejected('Unmarked exposure blocks pending orders')
             self.engine.check_buy(c,department,symbol,cap,stop,target,quantity)
-            c.execute('INSERT INTO pending_orders(id,department,symbol,kind,qty,cap,stop,target,submitted,expires,state,reserved,reserved_risk,intent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(order_id,department,symbol,kind,quantity,cap,stop,target,mark['asof'],expires,'open',quantity*cap+100,quantity*(cap-stop)+200,intent))
+            reserved=quantity*cap+100; risk=quantity*(cap-stop)+200
+            if kind=='limit_gtc':
+                reserved=quantity*(cap+100); risk=quantity*(cap-stop+200)
+                if not self._can_reserve(c,department,quantity,cap,stop,reserved,risk): raise Rejected('Residual order exceeds conservative cash or risk reserve')
+            c.execute('INSERT INTO pending_orders(id,department,symbol,kind,qty,cap,stop,target,submitted,expires,state,reserved,reserved_risk,intent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(order_id,department,symbol,kind,quantity,cap,stop,target,mark['asof'],expires,'open',reserved,risk,intent))
             self.s.event(c,'paper_order_submitted',{'id':order_id,'source':self.environment}); return self._get(c,order_id)
-    def _close(self,c,id,state,reason,filled=0,fill_id=None):
+    def _can_reserve(self,c,department,qty,cap,stop,reserved,risk,own_ids=()):
+        snap=equity_snapshot(c); eq=snap[department]['equity']; cash=snap[department]['cash']
+        others=list(c.execute("SELECT * FROM pending_orders WHERE state='open'"))
+        positions=list(c.execute('SELECT * FROM positions'))
+        own=[x for x in positions if x['id'] in own_ids]
+        own_risk=sum(max(0,x['entry']-x['stop'])*x['qty']+200 for x in own)
+        total_risk=sum(max(0,x['entry']-x['stop'])*x['qty']+200 for x in positions)+sum(x['reserved_risk'] for x in others)
+        return (reserved<=cash-sum(x['reserved'] for x in others if x['department']==department)
+                and own_risk+risk<=eq//200
+                and sum(x['entry']*x['qty'] for x in own)+qty*cap<=eq//10
+                and total_risk+risk<=sum(v['equity'] for v in snap.values())*.03)
+    def _close(self,c,id,state,reason,filled=None,fill_id=None):
+        old=self._get(c,id)
+        if filled is None: filled=old['filled_qty']
+        if fill_id is None: fill_id=old['fill_id']
         c.execute('UPDATE pending_orders SET state=?,reserved=0,reserved_risk=0,reason=?,filled_qty=?,fill_id=? WHERE id=?',(state,reason,filled,fill_id,id))
         self.s.event(c,'paper_order_transition',{'id':id,'state':state,'reason':reason,'filled_qty':filled})
         return self._get(c,id)
@@ -56,7 +74,7 @@ class PendingBroker:
     def replace(self,id,new_id,**changes):
         with self.s.tx() as c:
             r=self._get(c,id)
-            if id==new_id or r['state']!='open': raise Rejected('Replacement needs an open order and a new ID')
+            if id==new_id or r['state']!='open' or r['filled_qty']: raise Rejected('Replacement needs an open order and a new ID')
             if c.execute('SELECT 1 FROM pending_orders WHERE id=?',(new_id,)).fetchone(): raise Rejected('Replacement ID already used')
             self.cancel(id,conn=c)
             values=dict(department=r['department'],symbol=r['symbol'],kind=r['kind'],quantity=r['qty'],cap=r['cap']/100,stop=r['stop']/100,target=r['target']/100,expires=r['expires'])
@@ -64,7 +82,7 @@ class PendingBroker:
             return self.submit(**(values|changes),order_id=new_id,conn=c)
     def status(self):
         with self.s.tx() as c:
-            return {'environment':self.environment,'orders':[dict(x) for x in c.execute('SELECT * FROM pending_orders ORDER BY rowid DESC')], 'reservations':[dict(x) for x in c.execute("SELECT department,SUM(reserved) AS cents,SUM(reserved_risk) AS risk_cents FROM pending_orders WHERE state='open' GROUP BY department")]}
+            return {'environment':self.environment,'orders':[dict(x) for x in c.execute('SELECT * FROM pending_orders ORDER BY rowid DESC')], 'fills':[dict(x) for x in c.execute('SELECT * FROM pending_fills ORDER BY rowid')], 'reservations':[dict(x) for x in c.execute("SELECT department,SUM(reserved) AS cents,SUM(reserved_risk) AS risk_cents FROM pending_orders WHERE state='open' GROUP BY department")]}
     def on_open(self,c,symbol,b):
         """Called before committing current mark; no current high/low/close/volume used."""
         rows=list(c.execute("SELECT * FROM pending_orders WHERE symbol=? AND state='open' ORDER BY rowid",(symbol,)))
@@ -79,7 +97,7 @@ class PendingBroker:
                 continue
             prior=c.execute('SELECT payload FROM market_bars WHERE symbol=? AND asof<? ORDER BY asof DESC LIMIT 1',(symbol,b.time)).fetchone()
             available=int(json.loads(prior[0])['volume'])//100 if prior else 0
-            qty=min(r['qty'],available)
+            remaining=r['qty']-r['filled_qty']; qty=min(remaining,available)
             if qty<1:
                 if r['kind']=='market': results.append(self._close(c,r['id'],'rejected','no prior volume capacity'))
                 continue
@@ -88,13 +106,24 @@ class PendingBroker:
                 # Release own reservation within same atomic transaction, then recheck actual fill.
                 c.execute("UPDATE pending_orders SET state='executing',reserved=0,reserved_risk=0 WHERE id=?",(r['id'],))
                 if not all(v['fully_marked'] for v in equity_snapshot(c).values()): raise Rejected('Unmarked exposure')
-                fid='pending-fill-'+hashlib.sha256(r['id'].encode()).hexdigest()
+                fid='pending-fill-'+hashlib.sha256((r['id'] if r['kind']!='limit_gtc' else r['id']+':'+str(r['filled_qty'])).encode()).hexdigest()
                 # Refuse externally preempted internal fill IDs.
                 if c.execute('SELECT 1 FROM orders WHERE id=?',(fid,)).fetchone(): raise Rejected('Internal fill ID already used')
-                out=self.engine.buy(r['department'],symbol,fill/100,r['stop']/100,r['target']/100,fid,'synthetic pending '+r['kind'],conn=c,managed={'asof':r['submitted'],'trail_bps':0,'max_bars':30},quantity=qty)
-                results.append(self._close(c,r['id'],'filled' if qty==r['qty'] else 'partial_cancelled','opening fill' if qty==r['qty'] else 'opening partial fill; remainder cancelled',qty,out['id']))
+                out=self.engine.buy(r['department'],symbol,fill/100,r['stop']/100,r['target']/100,fid,'synthetic pending '+r['kind'],conn=c,managed={'asof':r['submitted'],'trail_bps':0,'max_bars':30},quantity=qty,continuation_id=r['id'] if r['kind']=='limit_gtc' else None)
+                c.execute('INSERT INTO pending_fills VALUES(?,?,?,?,?,?,?)',(fid,r['id'],out['position_id'],qty,fill,b.time,out['fee']))
+                cumulative=r['filled_qty']+qty
+                if r['kind']=='limit_gtc' and cumulative<r['qty']:
+                    left=r['qty']-cumulative; reserved=left*(r['cap']+100); risk=left*(r['cap']-r['stop']+200)
+                    own_ids={x[0] for x in c.execute('SELECT position_id FROM pending_fills WHERE pending_id=?',(r['id'],))}
+                    if self._can_reserve(c,r['department'],left,r['cap'],r['stop'],reserved,risk,own_ids):
+                        c.execute("UPDATE pending_orders SET state='open',filled_qty=?,fill_id=?,reserved=?,reserved_risk=?,reason='partial fill; residual resting' WHERE id=?",(cumulative,out['id'],reserved,risk,r['id']))
+                        self.s.event(c,'paper_order_transition',{'id':r['id'],'state':'open','filled_qty':cumulative,'reason':'partial fill; residual resting'})
+                        results.append(self._get(c,r['id']))
+                    else: results.append(self._close(c,r['id'],'partial_cancelled','residual no longer fits conservative risk budget',cumulative,out['id']))
+                else:
+                    results.append(self._close(c,r['id'],'filled' if cumulative==r['qty'] else 'partial_cancelled','opening fill' if cumulative==r['qty'] else 'opening partial fill; remainder cancelled',cumulative,out['id']))
                 c.execute('RELEASE pending_fill')
             except Rejected as e:
                 c.execute('ROLLBACK TO pending_fill'); c.execute('RELEASE pending_fill')
-                results.append(self._close(c,r['id'],'rejected',str(e)))
+                results.append(self._close(c,r['id'],'partial_cancelled' if r['filled_qty'] else 'rejected',str(e)))
         return results

@@ -74,3 +74,41 @@ def test_reserved_risk_across_symbols(tmp_path):
     assert 0<accepted<40
     reserved=b.status()['reservations'][0];assert reserved['cents']<=1000000;assert reserved['risk_cents']<=150000
     assert len(s.rows('orders'))==0
+
+
+def test_resting_limit_multibar_restart_and_reconciliation(tmp_path):
+    s=Store(str(tmp_path/'rest.db'));t=Tape(s);b=PendingBroker(s)
+    t.append('DEMO',bar(0,v=200));r=submit(b,kind='limit_gtc')
+    assert r['reserved']==50750 and r['reserved_risk']==2250
+    out=t.append('DEMO',bar(1,v=200))['pending'][0]
+    assert out['state']=='open' and out['filled_qty']==2 and out['reserved']>0
+    with pytest.raises(Rejected): b.replace('order-0001','order-0002',quantity=1)
+    with pytest.raises(Rejected): t.engine.buy('Scalping','DEMO',100,98,106,'manual-gtc-1')
+    s=Store(s.path);t=Tape(s);b=PendingBroker(s)
+    out=t.append('DEMO',bar(2,v=200))['pending'][0]
+    assert out['state']=='open' and out['filled_qty']==4
+    out=t.append('DEMO',bar(3,v=200))['pending'][0]
+    assert out['state']=='filled' and out['filled_qty']==5 and out['reserved']==0
+    assert [x['quantity'] for x in b.status()['fills']]==[2,2,1]
+    assert t.append('DEMO',bar(3,v=200))['duplicate']
+    assert len(s.rows('positions'))==3
+    t.append('DEMO',bar(4,106,107,105,106))
+    assert not s.rows('positions')
+    assert sum(x['pnl'] for x in s.rows('orders'))==sum(x['cash']-x['initial'] for x in s.rows('portfolios'))
+
+def test_residual_cancelled_when_first_lot_exits(tmp_path):
+    s=Store(str(tmp_path/'exit.db'));t=Tape(s);b=PendingBroker(s)
+    t.append('DEMO',bar(0,v=200));submit(b,kind='limit_gtc')
+    r=t.append('DEMO',bar(1,100,107,97,104,v=200))
+    assert r['exits']
+    order=b.status()['orders'][0]
+    assert order['state']=='partial_cancelled' and order['filled_qty']==2 and order['reserved']==0
+    t.append('DEMO',bar(2,v=100000))
+    assert len(s.rows('orders'))==2
+
+def test_residual_expiry_preserves_fills(tmp_path):
+    s=Store(str(tmp_path/'expiry.db'));t=Tape(s);b=PendingBroker(s)
+    t.append('DEMO',bar(0,v=200));submit(b,kind='limit_gtc',expires=bar(2).time)
+    t.append('DEMO',bar(1,v=200));out=t.append('DEMO',bar(2,v=200))['pending'][0]
+    assert out['state']=='expired' and out['filled_qty']==2 and out['reserved']==0
+    assert len(s.rows('positions'))==1

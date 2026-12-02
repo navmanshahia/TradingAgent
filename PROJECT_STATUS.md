@@ -29,3 +29,5 @@ The historical research dashboard exposes the new API, saved run history and JSO
 Separate persisted virtual ledger, explicit source and authorization, 20 research hypotheses, single-bar atomic steps, pause/resume/cancel, next-opening simulated fills, prior-volume capacity, protective stops/targets/time exits, restart recovery and reconciliation. No real-time data or broker execution. Await CI. Existing synthetic runner and paper portfolios unchanged.
 
 Additional local research increment: parallel explicit-universe scanner, nine imported-evidence analyses per symbol, portfolio cash reconciliation and report API/CLI, optional loopback Ollama advisory. None grants order authority. No verified real-time feed, distributed autonomous agents, actual model invocation, or production security. Await CI.
+
+Additional pending lifecycle candidate: opt-in multi-bar residual limit fills, per-fill records, continuation-only aggregate exposure and risk checks, fee-aware conservative reservation, expiry/cancellation and residual cancellation after a protected lot exits. Existing immediate-cancel behavior retained. Await CI.
