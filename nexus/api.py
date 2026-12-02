@@ -733,3 +733,27 @@ def data_quality_audit(r:MarketDataAudit):
     try:return audit_market_data(**r.model_dump())
     except ProviderUnavailable as e:raise HTTPException(503,str(e))
     except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(400,str(e))
+
+
+from .research_scheduler import ResearchScheduler
+class ResearchScheduleStart(BaseModel):
+    symbol:str
+    currency:str='USD'
+    interval:str='5min'
+    entitlement:str='delayed'
+    strategy:str='Trend continuation'
+    seconds:int=Field(default=900,ge=60,le=86400)
+@app.get('/api/research-schedules',dependencies=[Depends(guard)])
+def research_schedule_history():return ResearchScheduler(store).history()
+@app.post('/api/research-schedules/start',dependencies=[Depends(guard)])
+def research_schedule_start(r:ResearchScheduleStart):
+    try:return ResearchScheduler(store).create(**r.model_dump())
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.post('/api/research-schedules/{sid}/control',dependencies=[Depends(guard)])
+def research_schedule_control(sid:str,r:PortfolioReplayControl):
+    try:return ResearchScheduler(store).control(sid,r.action)
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.get('/api/research-schedules/{sid}/events',dependencies=[Depends(guard)])
+def research_schedule_events(sid:str):
+    try:return ResearchScheduler(store).events(sid)
+    except Rejected as e:raise HTTPException(404,str(e))

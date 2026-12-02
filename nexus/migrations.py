@@ -94,3 +94,8 @@ def migrate(c):
 
     c.execute('CREATE TABLE IF NOT EXISTS portfolio_replays(id TEXT PRIMARY KEY,account_id TEXT UNIQUE NOT NULL REFERENCES mc_accounts(id),created TEXT NOT NULL,meta TEXT NOT NULL,bars TEXT NOT NULL,state TEXT NOT NULL)')
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(15)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS research_schedules(id TEXT PRIMARY KEY,symbol TEXT NOT NULL,interval TEXT NOT NULL,entitlement TEXT NOT NULL,meta TEXT NOT NULL,state TEXT NOT NULL,next_due REAL NOT NULL,lease REAL,token TEXT,created TEXT NOT NULL,UNIQUE(symbol,interval,entitlement))')
+    c.execute('CREATE TABLE IF NOT EXISTS scheduled_batches(schedule_id TEXT NOT NULL REFERENCES research_schedules(id),asof TEXT NOT NULL,batch_id TEXT UNIQUE NOT NULL REFERENCES research_agent_batches(id),created TEXT NOT NULL,PRIMARY KEY(schedule_id,asof))')
+    c.execute('CREATE TABLE IF NOT EXISTS research_schedule_events(id TEXT PRIMARY KEY,schedule_id TEXT NOT NULL REFERENCES research_schedules(id),created TEXT NOT NULL,state TEXT NOT NULL,error TEXT)')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(16)')
