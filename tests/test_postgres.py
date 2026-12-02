@@ -1,0 +1,79 @@
+import os,uuid,json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime,timedelta,timezone
+import pytest
+from nexus.store import Store
+from nexus.engine import Engine,Rejected
+from nexus.market import Bar
+from nexus.stream import Tape
+from nexus.pending import PendingBroker
+from nexus.currency_ledger import CurrencyLedger
+from nexus.agent_queue import AgentQueue
+from nexus.shadow_league import ShadowLeague
+from nexus.db_migrate import copy_sqlite_to_postgres
+from nexus.postgres import dialect
+from test_historical import csv_fixture
+
+DSN=os.getenv('NEXUS_TEST_POSTGRES_DSN')
+def test_narrow_dialect():
+    assert dialect("SELECT id FROM experiments WHERE json_extract(payload,'$.mode') LIKE 'ISOLATED HISTORICAL %' AND id=?",True)=="SELECT id FROM experiments WHERE (payload::jsonb ->> 'mode') LIKE 'ISOLATED HISTORICAL %%' AND id=%s"
+    assert dialect("SELECT '?' AS q, ? AS value",True)=="SELECT '?' AS q, %s AS value"
+
+@pytest.fixture
+def pg():
+    if not DSN:pytest.skip('Real PostgreSQL service not configured')
+    import psycopg
+    from psycopg import sql
+    schema='nexus_test_'+uuid.uuid4().hex[:20];store=Store(dsn=DSN,schema=schema)
+    try:yield store
+    finally:
+        with psycopg.connect(DSN,autocommit=True) as c:c.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(schema)))
+
+def bar(i,v=200):
+    return Bar((datetime(2025,1,2,14,30,tzinfo=timezone.utc)+timedelta(minutes=i)).isoformat(),100,101,99,100,v)
+def test_pg_pending_atomic_and_immutable(pg):
+    import psycopg
+    t=Tape(pg);b=PendingBroker(pg);t.append('DEMO',bar(0))
+    args=dict(department='Scalping',symbol='DEMO',kind='limit_gtc',quantity=5,cap=100.5,stop=98,target=106,expires=bar(5).time,order_id='order-0001')
+    with ThreadPoolExecutor(max_workers=3) as pool:r=list(pool.map(lambda _:b.submit(**args),range(3)))
+    assert r[0]==r[1]==r[2]
+    for i in range(1,4):t.append('DEMO',bar(i))
+    assert b.status()['orders'][0]['state']=='filled'
+    assert [x['quantity'] for x in b.status()['fills']]==[2,2,1]
+    from nexus.evidence import EvidenceStore
+    EvidenceStore(pg).add('AAPL','earnings',bar(0).time,'test',{'eps':2,'expected_eps':1,'revenue':120,'expected_revenue':100})
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with pg.tx() as c:c.execute('DELETE FROM evidence_records')
+    assert pg.rows('portfolios')
+def test_pg_research_and_currency(pg):
+    l=CurrencyLedger(pg);aid=l.create('paper','CAD',{'CAD':8000,'USD':2000},1.4,bar(0).time,'fixture')['id']
+    l.mark(aid,'mark-0001',bar(1).time,1.4,'fixture',[{'symbol':'AAPL','currency':'USD','sector':'Technology','price':100}])
+    l.buy(aid,'buy-00001','AAPL',5,98,104);l.sell(aid,'sell-0001','AAPL',2)
+    assert l.status(aid)['reconciles']
+    q=AgentQueue(pg);r=q.start('AAPL','fixture','USD',csv_fixture(65));r=q.drain(r['id'],4)
+    assert r['state']=='completed' and len(r['jobs'])==25
+    league=ShadowLeague(pg);r=league.start('AAPL','fixture','USD',csv_fixture(65),['Trend continuation','EMA crossover'],'Trend continuation',experimental=True)
+    assert league.step(r['id'],2)['cursor']==2
+    from nexus.historical import historical_research
+    r=historical_research(pg,symbol='AAPL',source='fixture',currency='USD',csv_text=csv_fixture(65),candidates=['EMA crossover'],mode='single')
+    with pg.tx() as c:assert c.execute("SELECT id FROM experiments WHERE id=? AND json_extract(payload,'$.mode') LIKE 'ISOLATED HISTORICAL %'",(r['id'],)).fetchone()[0]==r['id']
+def test_pg_copy_and_refuse_overwrite(pg,tmp_path):
+    src=Store(str(tmp_path/'source.db'));e=Engine(src);p=e.buy('Scalping','AAPL',100,98,105,'source-buy-01');e.sell(p['position_id'],105,'source-sell-01')
+    before=src.rows('orders')
+    out=copy_sqlite_to_postgres(src.path,DSN,pg.schema)
+    assert out['status']=='verified copy' and pg.rows('orders')==before and src.rows('orders')==before
+    assert pg.rows('portfolios')==src.rows('portfolios')
+    assert len(pg.rows('events'))==len(src.rows('events'))
+    e=Engine(pg);e.halt();assert len(pg.rows('events'))==len(src.rows('events'))+1
+    with pytest.raises(ValueError):copy_sqlite_to_postgres(src.path,DSN,pg.schema)
+def test_pg_api(pg,monkeypatch):
+    import importlib
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv('NEXUS_POSTGRES_DSN',DSN);monkeypatch.setenv('NEXUS_POSTGRES_SCHEMA',pg.schema);monkeypatch.delenv('NEXUS_TOKEN',raising=False);monkeypatch.delenv('NEXUS_RBAC_FILE',raising=False);monkeypatch.delenv('NEXUS_SESSION_AUTH',raising=False)
+    import nexus.api as a
+    a=importlib.reload(a)
+    with TestClient(a.app) as c:
+        assert c.get('/healthz').json()['status']=='ok'
+        assert len(c.get('/api/status').json()['portfolios'])==5
+        assert c.get('/api/reports/portfolio').json()['all_cash_reconciles']
+    monkeypatch.delenv('NEXUS_POSTGRES_DSN');monkeypatch.setenv('NEXUS_DB',':memory:') if False else None
