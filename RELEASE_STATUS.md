@@ -1,39 +1,33 @@
-# QUANT NEXUS — v0.10 local development milestone
-Date: 2026-12-02. **Local paper research software; not a production release.**
+# QUANT NEXUS — v0.11 local development milestone
+Date: 2026-12-02. Local paper simulation and research; not a production release.
 
-## Verification
-Functional baseline: 74b93cb5c44fc85e6a3d16449f7672067d427d8b, merged PR #12 (head 2541882676ce184ab9dad286fb14ba846d4d36d1).
-- [Default Python suite and JS syntax](https://github.com/navmanshahia/TradingAgent/actions/runs/46853063366): 129 passed, 11 skipped (optional service/dependency tests), 1 warning.
-- [PostgreSQL integration and logical backup/restore](https://github.com/navmanshahia/TradingAgent/actions/runs/46853063613): 8 passed.
-- [Redis and LangGraph orchestration](https://github.com/navmanshahia/TradingAgent/actions/runs/46853063385): 3 passed.
-- [Exchange calendar data quality](https://github.com/navmanshahia/TradingAgent/actions/runs/46853063341): 3 passed.
-- [Legacy browser](https://github.com/navmanshahia/TradingAgent/actions/runs/46853063495), [Next.js build/browser](https://github.com/navmanshahia/TradingAgent/actions/runs/46853063350), [Docker backup/restore/restart](https://github.com/navmanshahia/TradingAgent/actions/runs/46853063459): passed.
-These suites overlap; do not sum them as unique test counts. Browser checks are representative, not exhaustive. No owner credentials, real-money orders, paid model requests or live-provider data were used.
+## Verified functional baseline
+Commit b8ac3393ff0ced52664ddc79bd28a96ef3899a13; PRs #13, #14 and #15 merged into main.
+- [Default backend and JS syntax](https://github.com/navmanshahia/TradingAgent/actions/runs/46855936271): 137 passed, 13 optional tests skipped, 1 warning.
+- [PostgreSQL](https://github.com/navmanshahia/TradingAgent/actions/runs/46855936286): 8 passed.
+- [Redis/LangGraph](https://github.com/navmanshahia/TradingAgent/actions/runs/46855936524): 3 passed.
+- [Exchange calendars and T+1 settlement](https://github.com/navmanshahia/TradingAgent/actions/runs/46855936401): 5 passed.
+- [Native Next.js browser](https://github.com/navmanshahia/TradingAgent/actions/runs/46855936416), [legacy browser](https://github.com/navmanshahia/TradingAgent/actions/runs/46855936285), [Docker smoke](https://github.com/navmanshahia/TradingAgent/actions/runs/46855936503): passed.
+Suites overlap. No external account access or real money execution tested.
 
-## Implemented
-- Five original USD virtual departments and legacy simulations preserved.
-- Managed CAD/USD virtual accounts: separate native wallets, capped next-bar orders, reserves, prior-volume entry proxy, partial fills with residual cancellation, stop/target/trailing/time exits, FIFO manual partial exits, halt and reconciled append-only accounting. Explicit FX conversion and equity attribution separate FX revaluation, FX conversion friction and security-related movement.
-- Shared managed portfolio replay: up to eight synchronized synthetic or historical CSV assets, explicit FX observations, per-account risk, atomic cursor/ledger step, deterministic request retries, replay ownership, restart and end/cancel liquidation. Existing independent research engines remain available.
-- Exchange-session audit for XNYS and XTSE full regular-session intraday bars: holidays, early closes, missing or misaligned bars, zero volume and large price discontinuities; optional replay gate. Corporate-action adjustment claims are not independently verified.
-- Historical CSV research, 20 strategy hypotheses, walk-forward, independent shadow leagues, technical parameter evolution and versioned research-only champion registry. No automatic promotion into trading.
-- 25-role independent research job system, optional PostgreSQL/Redis services and deterministic LangGraph DAG, durable SQL leases and recovery. No distributed broker execution.
-- Local token/TOTP and viewer/researcher/operator roles; 21-section legacy and Next.js workbenches. Existing UI remains available; full UX parity and independent security audit not established.
-- SQLite default; optional PostgreSQL, transactional migration into a pristine schema, private application-data logical backup/restore into a different pristine schema. Tested recovery of a populated replay and subsequent independent step. Active sessions are excluded.
-- Replay fault injection verifies rollback after ledger mutation; 128 concurrent repeated requests across 16 cursor batches verified once-only advancement. No sustained production capacity claim.
-- Localhost nonroot Docker deployment smoke, optional notification and AI adapters.
+## This milestone
+- Durable opt-in recurring research scheduler, explicit pause/resume, fenced leases, duplicate-bar suppression, atomic creation of 25-role research batches, persistent worker recovery. Requires authorized configured data; provider tests are mock-based. Research only.
+- New CAD/USD accounts may opt into T+1 cash availability (calendar dependency). USD uses XNYS, CAD uses XTSE by assumption; proceeds are locked until the next session date. Existing accounts and portfolio replays retain instant settlement.
+- Optional shared fixed-CAD-budget risk gate across selected non-replay currency accounts and the original five departments. Configured FX, symbol and sector classification, pending reservations and planned-risk limits; unknown/conflicting classifications block entry. Does not combine independent experiment capital or establish synchronized marked equity.
+- Native Next.js imported OHLCV chart with candlesticks, volume, EMA9/EMA21/SMA20, history range, OHLCV inspection. Imported options-chain analytics for quotes, spread, expiry summaries and model Greeks. Actual provider data unverified.
+- Explicit later-data historical paper experiment can freeze a qualifying promoted research champion version and parameters; overlapping holdout dates and incompatible fingerprint rejected. Existing runs unchanged by promotion or rollback. Local worker supports advancing a selected portfolio replay.
+- Existing 25 research roles, 20 strategy hypotheses, 21 dashboard sections, legacy synthetic portfolios, CAD/USD managed execution, independent historical/shadow replays, PostgreSQL/Redis/LangGraph, authentication, backup and recovery are retained.
 
-## External integrations and production limitations
-1. Webull US sandbox diagnostic remains read-only. Account jurisdiction, eligibility, approved credentials and actual sandbox reconciliation are unverified. No outbound broker order implementation or authorization.
-2. Licensed market-data and comprehensive research feeds still need owner-side access, timestamp/entitlement validation, independently verified corporate actions, and independent real-market out-of-sample testing. Imported historical/synthetic data and calendar checks are not proof of market validity.
-3. The shared CAD/USD managed engine supports both replay sources, but legacy engines and accounts remain intentionally isolated; no cross-account global risk, T+1 settlement, tax basis or automatic migration. The opening FX observation is assumed available at that opening and constant within its bar. Protective exits model full liquidation; real liquidity is not established.
-4. Research registry promotion is not trading authorization; actual execution strategy approval, independent market validation and online retraining remain outside this milestone.
-5. No owner production deployment, external security audit, TLS/secret-manager configuration, tenant isolation, sustained load/chaos testing or database-native disaster recovery/PITR has been performed. The PostgreSQL backup is bounded logical application data with corruption checksum, not encrypted database-native recovery.
-6. Optional Alpha Vantage, SEC metadata, Ollama, OpenAI, SMTP and Telegram adapters require owner configuration and live verification. Paid AI defaults off. Do not commit credentials or backup files.
+## Remaining software engineering / validation
+- Continuous real-market forward paper execution with decision-time/quote-time alignment, session-aware recovery and independently verified inputs; research scheduler does not place orders.
+- Full shared ledger migration and synchronized global marked equity, realized loss, correlation and settlement across all legacy/managed/replay accounts. Existing ledgers intentionally isolated; fixed-budget guard is opt-in.
+- Online strategy retraining and active strategy promotion beyond explicitly authorized new historical paper runs; independent real-market out-of-sample validation and capital-allocation policy.
+- Comprehensive authenticated financial/news/institutional/congressional/options adapters and coverage; imported evidence analytics do not prove feed connectivity.
+- Full native/legacy UX parity, professional terminal features beyond imported chart, sustained load/chaos testing, database-native PITR, production identity/tenant isolation/security hardening and independent audit.
+- Webull US sandbox diagnostic remains read-only; outbound sandbox order implementation and eligibility are not established. No live-money order path.
+- Actual licensed market data, AI, SMTP and Telegram configuration and verification, approved hosting environment/TLS/secrets/deployment. Credentials must remain local, not in GitHub. Paid AI disabled by default.
 
-## Start locally
+## Local use
 Install requirements and run `python -m uvicorn nexus.api:app --host 127.0.0.1 --port 8000`.
-Optional Next.js: Node 20.9+; `cd next-ui`, `npm install`, `npm run build`, `npm run start`; open http://127.0.0.1:3000.
-README.md and SECURITY.md document optional dependencies, credential settings, storage and recovery. Do not expose development servers publicly.
-
-## Development
-[PR #12](https://github.com/navmanshahia/TradingAgent/pull/12) contains this milestone. Earlier PRs #1–#11 remain in main history.
+Optional native UI: in next-ui, `npm install`, `npm run build`, `npm run start`, then http://127.0.0.1:3000.
+See README.md, SECURITY.md and .env.example. Do not expose development servers publicly.
