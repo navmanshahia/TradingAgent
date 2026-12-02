@@ -1,0 +1,102 @@
+{
+  "source": "SYNTHETIC ONLY",
+  "state": "completed",
+  "bars": 160,
+  "agent_roles_executed": 25,
+  "task_count": 1227,
+  "buys": 8,
+  "sells": 8,
+  "exit_reasons": [
+    "target limit",
+    "target limit",
+    "stop (stop-first)",
+    "target limit",
+    "target limit",
+    "target limit",
+    "target limit",
+    "time exit"
+  ],
+  "ledger_cash_usd": 10054.87,
+  "realized_pnl_usd": 54.87,
+  "shadow_comparisons": 8,
+  "learning_proposals": [
+    {
+      "approved": false,
+      "order": "auto-26855a77120044d8b8b8c0da26466704",
+      "pnl_cents": -448,
+      "proposal": "Compare fixed champion with EMA crossover on observed prefix; no promotion",
+      "selected": "MACD momentum",
+      "status": "exploratory prefix holdout",
+      "test_pnl": 4.24,
+      "test_trades": 2,
+      "warning": "Repeated synthetic prefix tests are not independent market validation."
+    },
+    {
+      "approved": false,
+      "order": "auto-98d373128ac64ca09955c5e0db1cb783",
+      "pnl_cents": 1006,
+      "proposal": "Compare fixed champion with EMA crossover on observed prefix; no promotion",
+      "selected": "MACD momentum",
+      "status": "exploratory prefix holdout",
+      "test_pnl": 23.58,
+      "test_trades": 3,
+      "warning": "Repeated synthetic prefix tests are not independent market validation."
+    },
+    {
+      "approved": false,
+      "order": "auto-7c140f1bb95641c28e8c0b207a205937",
+      "pnl_cents": 1132,
+      "proposal": "Compare fixed champion with EMA crossover on observed prefix; no promotion",
+      "selected": "MACD momentum",
+      "status": "exploratory prefix holdout",
+      "test_pnl": 20.93,
+      "test_trades": 2,
+      "warning": "Repeated synthetic prefix tests are not independent market validation."
+    },
+    {
+      "approved": false,
+      "order": "auto-fa8acd962770433887b93a86c1f21dc2",
+      "pnl_cents": 1168,
+      "proposal": "Compare fixed champion with EMA crossover on observed prefix; no promotion",
+      "selected": "MACD momentum",
+      "status": "exploratory prefix holdout",
+      "test_pnl": 22.1,
+      "test_trades": 2,
+      "warning": "Repeated synthetic prefix tests are not independent market validation."
+    },
+    {
+      "approved": false,
+      "order": "auto-28e6bf1122b046e1a6c469d4c70e24c7",
+      "pnl_cents": 1042,
+      "proposal": "Compare fixed champion with EMA crossover on observed prefix; no promotion",
+      "selected": "MACD momentum",
+      "status": "exploratory prefix holdout",
+      "test_pnl": 10.42,
+      "test_trades": 1,
+      "warning": "Repeated synthetic prefix tests are not independent market validation."
+    },
+    {
+      "approved": false,
+      "order": "auto-15b3994fa2b74ff3bd6f3b133c6650fd",
+      "pnl_cents": -875,
+      "proposal": "Compare fixed champion with EMA crossover on observed prefix; no promotion",
+      "status": "insufficient history"
+    },
+    {
+      "approved": false,
+      "order": "auto-c0c9a7745c634b89a12542ff18f4184c",
+      "pnl_cents": 1258,
+      "proposal": "Compare fixed champion with EMA crossover on observed prefix; no promotion",
+      "status": "insufficient history"
+    },
+    {
+      "approved": false,
+      "order": "auto-0bda13d56b6a4f53bb9127dcc6818f45",
+      "pnl_cents": 1204,
+      "proposal": "Compare fixed champion with EMA crossover on observed prefix; no promotion",
+      "status": "insufficient history"
+    }
+  ],
+  "paid_ai_cost_usd": 0,
+  "market_validated": false
+}

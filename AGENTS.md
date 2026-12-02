@@ -1,0 +1,5 @@
+# Agents
+All 25 named roles from v0.1 remain. `nexus/agents.py` evaluates deterministic roles; `nexus/research.py` persists per-task evidence and the API exposes agent history. The nine external-data roles (news, earnings, congressional, institutional, hidden gems, sentiment, macro, options, fundamentals) remain blocked. The original evaluation path has no independently scheduled workers, model-backed agents, LangGraph, adjudication or agent ablation; see v0.3 additions. Deterministic engine alone controls simulated fills. Agent recommendations alone never authorize trades.
+
+## v0.3 instructions
+Read HANDOFF.md before modifying code. Local queue tasks are persisted and correlated; scanner fans out to roles and CTO consumes findings. Mandatory roles cannot be disabled. External-data roles report blocked. Never let an agent bypass `Engine.buy`; no real-money code or unverified broker endpoints. All current autonomous eligibility is synthetic-only. No paid API requests; Claude not required. Run tests and update status/checklist/handoff before committing a milestone.

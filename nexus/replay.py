@@ -1,0 +1,31 @@
+from .market import validate,indicators
+from .strategies import signal,RULES
+from .engine import size_order
+from statistics import mean
+
+def backtest(bars,strategy='EMA crossover',initial=10000,slippage_bps=5,fee=1,max_hold=30):
+    validate(bars)
+    if strategy not in RULES: raise ValueError('Strategy not implemented')
+    if not 1<=initial<=100_000_000 or not 0<=slippage_bps<=100 or not 0<=fee<=100 or max_hold<1: raise ValueError('Invalid assumptions')
+    cash=round(initial*100); initial_c=cash; pos=None; pending=None; trades=[]; curve=[]; slip=slippage_bps/10000; f=round(fee*100)
+    for i,b in enumerate(bars):
+        if pending and not pos:
+            e=round(b.open*(1+slip)*100); distance=pending; s=e-distance; t=e+2*distance; q=size_order(cash,cash,e,s,f)
+            if q>0: pos=(e,s,t,q,i); cash-=e*q+f
+            pending=None
+        if pos:
+            e,s,t,q,start=pos; o,h,l=[round(x*100) for x in (b.open,b.high,b.low)]; exitp=None; why=''
+            if o<=s: exitp=o; why='gap stop'
+            elif l<=s: exitp=s; why='stop (conservative intrabar priority)'
+            elif o>=t: exitp=t; why='target'
+            elif h>=t: exitp=t; why='target'
+            elif i-start>=max_hold or i==len(bars)-1: exitp=round(b.close*100); why='time/end exit'
+            if exitp is not None:
+                # Sell limit at target does not receive adverse slippage below limit.
+                x=exitp if why=='target' else max(1,round(exitp*(1-slip))); pnl=(x-e)*q-2*f; cash+=x*q-f; trades.append(dict(entry_time=bars[start].time,exit_time=b.time,entry=e/100,exit=x/100,quantity=q,pnl=pnl/100,reason=why)); pos=None
+        if i>=29 and i<len(bars)-1 and not pos and signal(strategy,bars[:i+1]): pending=max(1,round(indicators(bars[:i+1])['atr']*1.5*100))
+        curve.append({'time':b.time,'value':(cash+(pos[3]*round(b.close*100) if pos else 0))/100})
+    peak=initial; dd=0
+    for x in curve: peak=max(peak,x['value']); dd=max(dd,(peak-x['value'])/peak)
+    wins=[x['pnl'] for x in trades if x['pnl']>0]; losses=[-x['pnl'] for x in trades if x['pnl']<0]
+    return dict(strategy=strategy,version='0.2',initial=initial,final=cash/100,pnl=(cash-initial_c)/100,trades=trades,curve=curve,win_rate=len(wins)/len(trades) if trades else None,profit_factor=sum(wins)/sum(losses) if losses else None,max_drawdown=dd,expectancy=mean([x['pnl'] for x in trades]) if trades else None,assumptions={'slippage_bps':slippage_bps,'fee':fee,'next_bar_entry':True,'intrabar_stop_first':True,'max_hold_bars':max_hold})

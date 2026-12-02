@@ -1,0 +1,215 @@
+import os, uuid, csv, io, json, secrets
+from pathlib import Path
+from dataclasses import asdict
+from fastapi import FastAPI, HTTPException, Request, Depends, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel, Field
+from .store import Store,DEPARTMENTS
+from .engine import Engine,Rejected,equity_snapshot
+from .market import fixture,load_csv,indicators,Bar
+from .strategies import RULES,DEFERRED
+from .agents import evaluate,NAMES
+from .replay import backtest
+from .stream import Tape
+from .research import holdout,tournament,save_experiment,save_agents,prediction,evaluate_predictions
+app=FastAPI(title='QUANT NEXUS',version='0.4.0'); store=Store(); engine=Engine(store); tape=Tape(store)
+ROOT=Path(__file__).resolve().parents[1]
+# Local use only by default; optional token for API requests. No real broker path exists.
+def guard(request:Request):
+    token=os.getenv('NEXUS_TOKEN')
+    if token and not secrets.compare_digest(request.headers.get('Authorization',''),'Bearer '+token): raise HTTPException(401,'Unauthorized')
+    origin=request.headers.get('origin')
+    if origin and origin.rstrip('/')!=str(request.base_url).rstrip('/'): raise HTTPException(403,'Cross-origin request rejected')
+@app.get('/')
+def home(): return FileResponse(ROOT/'frontend'/'index.html')
+class ReplayRequest(BaseModel):
+    strategy:str='EMA crossover'; csv_text:str|None=Field(default=None,max_length=2000000); slippage_bps:float=Field(default=5,ge=0,le=100); max_hold:int=Field(default=30,ge=1,le=500); fee:float=Field(default=1,ge=0,le=100)
+class Buy(BaseModel):
+    department:str; symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$'); entry:float; stop:float; target:float; order_id:str=Field(min_length=8,max_length=100)
+class Sell(BaseModel):
+    position_id:str; price:float; order_id:str=Field(min_length=8,max_length=100)
+class Halt(BaseModel): enabled:bool
+@app.get('/api/status',dependencies=[Depends(guard)])
+def status():
+    with store.tx() as c:
+        p=[dict(x) for x in c.execute('SELECT * FROM portfolios')]; pos=[dict(x) for x in c.execute('SELECT * FROM positions')]; orders=[dict(x) for x in c.execute('SELECT * FROM orders')]; events=[dict(x) for x in c.execute('SELECT * FROM events ORDER BY id DESC LIMIT 100')][::-1]; settings=[dict(x) for x in c.execute('SELECT * FROM settings')]; snap=equity_snapshot(c); reservations={x['department']:x['reserved'] for x in c.execute("SELECT department,SUM(reserved) AS reserved FROM pending_orders WHERE state='open' GROUP BY department")}; managed=[x[0] for x in c.execute('SELECT position_id FROM managed')]
+    portfolios=[dict(name=x['name'],currency=x['currency'],cash=x['cash']/100,reserved_cash=reservations.get(x['name'],0)/100,buying_power=(x['cash']-reservations.get(x['name'],0))/100,cost_basis_equity=(x['cash']+sum(y['qty']*y['entry'] for y in pos if y['department']==x['name']))/100,marked_equity=snap[x['name']]['equity']/100,fully_marked=snap[x['name']]['fully_marked'],initial=x['initial']/100) for x in p]
+    for item in pos: item['managed']=item['id'] in managed
+    return dict(mode='LOCAL PAPER ONLY',portfolios=portfolios,positions=pos,orders=orders,events=events[-100:],halt=next(x['value']=='true' for x in settings if x['key']=='halt'),agents=NAMES,strategies=list(RULES),deferred_strategies=DEFERRED,realized_pnl=sum(x['pnl'] for x in orders if x['side']=='SELL')/100)
+@app.get('/api/bars',dependencies=[Depends(guard)])
+def bars(): return {'source':'SYNTHETIC','bars':[asdict(x) for x in fixture()]}
+@app.post('/api/evaluate',dependencies=[Depends(guard)])
+def eval_(r:ReplayRequest):
+    try:
+        result=evaluate(load_csv(r.csv_text) if r.csv_text else fixture(),strategy=r.strategy,source='USER CSV' if r.csv_text else 'SYNTHETIC',store=store)
+        save_agents(store,result)
+        with store.tx() as c: store.event(c,'evaluation',{'opportunity_id':result['opportunity_id'],'decision':result['decision']})
+        return result
+    except (ValueError,KeyError,TypeError) as e: raise HTTPException(400,str(e))
+@app.post('/api/backtest',dependencies=[Depends(guard)])
+def test_(r:ReplayRequest):
+    try:
+        b=load_csv(r.csv_text) if r.csv_text else fixture(); result=backtest(b,r.strategy,slippage_bps=r.slippage_bps,fee=r.fee,max_hold=r.max_hold); result['source']='USER CSV' if r.csv_text else 'SYNTHETIC'; return result
+    except (ValueError,KeyError,TypeError) as e: raise HTTPException(400,str(e))
+@app.post('/api/buy',dependencies=[Depends(guard)])
+def buy(r:Buy):
+    try: return engine.buy(**r.model_dump())
+    except Rejected as e: raise HTTPException(409,str(e))
+@app.post('/api/sell',dependencies=[Depends(guard)])
+def sell(r:Sell):
+    try: return engine.sell(r.position_id,r.price,r.order_id)
+    except Rejected as e: raise HTTPException(409,str(e))
+@app.post('/api/halt',dependencies=[Depends(guard)])
+def halt(r:Halt): engine.halt(r.enabled); return {'halt':r.enabled}
+@app.get('/api/report.csv',dependencies=[Depends(guard)])
+def report():
+    o=io.StringIO(); w=csv.writer(o); w.writerow(['id','department','symbol','side','qty','price_cents','fee_cents','pnl_cents','timestamp','reason','position_id']);
+    for r in store.rows('orders'): w.writerow([csv_safe(r[k]) for k in ('id','department','symbol','side','qty','price','fee','pnl','timestamp','reason','position_id')])
+    return StreamingResponse(iter([o.getvalue()]),media_type='text/csv',headers={'Content-Disposition':'attachment; filename=trades.csv'})
+
+
+def csv_safe(value):
+    return "'"+value if isinstance(value,str) and value.lstrip().startswith(('=','+','-','@','\t','\r')) else value
+
+class TapeBar(BaseModel):
+    symbol:str=Field(pattern=r'^DEMO[A-Z0-9.\-]{0,11}$'); time:str=Field(max_length=64); open:float; high:float; low:float; close:float; volume:int=Field(ge=0,le=1000000000000)
+class TapeBuy(BaseModel):
+    department:str; symbol:str=Field(pattern=r'^DEMO[A-Z0-9.\-]{0,11}$'); stop:float; target:float; order_id:str=Field(min_length=8,max_length=100); trail_bps:int=Field(default=0,ge=0,le=5000); max_bars:int=Field(default=30,ge=1,le=10000)
+class Alert(BaseModel):
+    symbol:str; threshold:float; direction:str
+class Research(ReplayRequest):
+    candidates:list[str]=Field(default_factory=lambda:['EMA crossover','VWAP bounce','Trend continuation'],min_length=1,max_length=20)
+class Prediction(BaseModel):
+    symbol:str; asof:str; expires:str; direction:str; reference:float; source:str='SYNTHETIC TAPE'
+@app.post('/api/tape/bar',dependencies=[Depends(guard)])
+def append_bar(r:TapeBar):
+    try: return tape.append(r.symbol,Bar(**r.model_dump(exclude={'symbol'})))
+    except (ValueError,OverflowError) as e: raise HTTPException(409,str(e))
+@app.post('/api/tape/buy',dependencies=[Depends(guard)])
+def tape_buy(r:TapeBuy):
+    try: return tape.buy(**r.model_dump())
+    except Rejected as e: raise HTTPException(409,str(e))
+@app.post('/api/tape/alert',dependencies=[Depends(guard)])
+def tape_alert(r:Alert):
+    try: return {'id':tape.alert(**r.model_dump())}
+    except Rejected as e: raise HTTPException(409,str(e))
+@app.get('/api/tape',dependencies=[Depends(guard)])
+def tape_status(): return {'source':'SYNTHETIC TAPE','marks':store.rows('marks'),'alerts':store.rows('alerts'),'managed':store.rows('managed')}
+@app.post('/api/research/holdout',dependencies=[Depends(guard)])
+def research_holdout(r:Research):
+    try:
+        result=holdout(load_csv(r.csv_text) if r.csv_text else fixture(),r.candidates,slippage_bps=r.slippage_bps,fee=r.fee,max_hold=r.max_hold); result['source']='USER CSV' if r.csv_text else 'SYNTHETIC'; save_experiment(store,result); return result
+    except (ValueError,KeyError,TypeError) as e: raise HTTPException(400,str(e))
+@app.post('/api/research/tournament',dependencies=[Depends(guard)])
+def research_tournament(r:Research):
+    try:
+        result=tournament(load_csv(r.csv_text) if r.csv_text else fixture(),r.candidates,slippage_bps=r.slippage_bps,fee=r.fee,max_hold=r.max_hold); result['source']='USER CSV' if r.csv_text else 'SYNTHETIC'; save_experiment(store,result); return result
+    except (ValueError,KeyError,TypeError) as e: raise HTTPException(400,str(e))
+@app.get('/api/research/history',dependencies=[Depends(guard)])
+def research_history():
+    with store.tx() as c: return [{'id':r['id'],'timestamp':r['timestamp'],'summary':{k:v for k,v in json.loads(r['payload']).items() if k in ('status','selected','mode','source','train_end','test_start')}} for r in c.execute('SELECT * FROM experiments ORDER BY timestamp DESC LIMIT 50')]
+@app.get('/api/agents/history',dependencies=[Depends(guard)])
+def agent_history():
+    with store.tx() as c: return [json.loads(r[0]) for r in c.execute('SELECT payload FROM agent_runs ORDER BY timestamp DESC LIMIT 100')]
+@app.post('/api/predictions',dependencies=[Depends(guard)])
+def add_prediction(r:Prediction):
+    try: return prediction(store,**r.model_dump())
+    except (ValueError,OverflowError) as e: raise HTTPException(409,str(e))
+@app.post('/api/predictions/evaluate',dependencies=[Depends(guard)])
+def predictions_eval(): return evaluate_predictions(store)
+@app.get('/api/predictions',dependencies=[Depends(guard)])
+def predictions_list(): return {'predictions':[json.loads(r['payload']) for r in store.rows('predictions')],'outcomes':[json.loads(r['payload']) for r in store.rows('outcomes')]}
+
+@app.get('/api/providers',dependencies=[Depends(guard)])
+def provider_status():
+    from .providers import status
+    return status()
+@app.get('/api/providers/daily/{symbol}',dependencies=[Depends(guard)])
+def provider_daily(symbol:str):
+    from .providers import AlphaVantageDaily,ProviderUnavailable
+    try:
+        bars=AlphaVantageDaily(os.getenv('ALPHA_VANTAGE_API_KEY')).fetch(symbol)
+        return {'source':'ALPHA VANTAGE HISTORICAL DAILY','symbol':symbol,'warning':'Unadjusted historical bars, nominal close timestamps; verify calendar, licensing and corporate actions. Not live data.','bars':[asdict(x) for x in bars]}
+    except ProviderUnavailable as e: raise HTTPException(503,str(e))
+
+
+# Local synthetic workflow; never connects to a broker or paid AI provider.
+from .autonomy import Autonomous
+class AutoStart(BaseModel):
+    department:str='Day Trading'; strategy:str='Trend continuation'; mode:str='observation'; total:int=Field(default=120,ge=35,le=600); seed:int=Field(default=77,ge=0,le=1000000); experimental:bool=False
+class AutoControl(BaseModel): action:str
+class AgentConfig(BaseModel): enabled:bool
+@app.get('/api/autonomy',dependencies=[Depends(guard)])
+def auto_status(): return Autonomous(store).status()
+@app.get('/api/autonomy/{rid}',dependencies=[Depends(guard)])
+def auto_one(rid:str):
+    try: return Autonomous(store).status(rid)
+    except Rejected as e: raise HTTPException(404,str(e))
+@app.post('/api/autonomy/start',dependencies=[Depends(guard)])
+def auto_start(r:AutoStart):
+    try: return Autonomous(store).start(**r.model_dump())
+    except Rejected as e: raise HTTPException(409,str(e))
+@app.post('/api/autonomy/{rid}/step',dependencies=[Depends(guard)])
+def auto_step(rid:str):
+    try: return Autonomous(store).step(rid)
+    except Rejected as e: raise HTTPException(409,str(e))
+@app.post('/api/autonomy/{rid}/control',dependencies=[Depends(guard)])
+def auto_control(rid:str,r:AutoControl):
+    try: return Autonomous(store).control(rid,r.action)
+    except Rejected as e: raise HTTPException(409,str(e))
+@app.post('/api/autonomy/agents/{agent}/config',dependencies=[Depends(guard)])
+def auto_config(agent:int,r:AgentConfig):
+    try: Autonomous(store).configure(agent,r.enabled); return {'agent':agent,'enabled':r.enabled}
+    except Rejected as e: raise HTTPException(409,str(e))
+
+
+from .pending import PendingBroker
+class PendingSubmit(BaseModel):
+    department:str; symbol:str; kind:str; quantity:int=Field(ge=1,le=100000); cap:float; stop:float; target:float; expires:str; order_id:str
+class PendingReplace(BaseModel):
+    new_id:str; kind:str|None=None; quantity:int|None=Field(default=None,ge=1,le=100000); cap:float|None=None; stop:float|None=None; target:float|None=None; expires:str|None=None
+@app.get('/api/paper/pending',dependencies=[Depends(guard)])
+def paper_pending(): return PendingBroker(store).status()
+@app.post('/api/paper/pending',dependencies=[Depends(guard)])
+def paper_submit(r:PendingSubmit):
+    try: return PendingBroker(store).submit(**r.model_dump())
+    except Rejected as e: raise HTTPException(409,str(e))
+@app.post('/api/paper/pending/{id}/cancel',dependencies=[Depends(guard)])
+def paper_cancel(id:str):
+    try: return PendingBroker(store).cancel(id)
+    except Rejected as e: raise HTTPException(409,str(e))
+@app.post('/api/paper/pending/{id}/replace',dependencies=[Depends(guard)])
+def paper_replace(id:str,r:PendingReplace):
+    try: return PendingBroker(store).replace(id,**r.model_dump(exclude_none=True))
+    except Rejected as e: raise HTTPException(409,str(e))
+
+from .evidence import EvidenceStore, analyze, event_signals
+class EvidenceInput(BaseModel):
+    symbol:str; category:str; available_at:str; source:str; payload:dict
+class EvidenceQuery(BaseModel):
+    symbol:str; asof:str
+@app.post('/api/evidence',dependencies=[Depends(guard)])
+def evidence_add(r:EvidenceInput):
+    try: return {'id':EvidenceStore(store).add(**r.model_dump())}
+    except (Rejected,ValueError,OverflowError) as e: raise HTTPException(400,str(e))
+@app.post('/api/evidence/asof',dependencies=[Depends(guard)])
+def evidence_asof(r:EvidenceQuery):
+    try:
+        rows=EvidenceStore(store).asof(r.symbol,r.asof)
+        return {'records':rows,'agents':analyze(rows),'warning':'User-supplied research only; no execution authorization'}
+    except (Rejected,ValueError) as e: raise HTTPException(400,str(e))
+class EvidenceResearch(ReplayRequest):
+    symbol:str
+@app.post('/api/evidence/strategies',dependencies=[Depends(guard)])
+def evidence_strategies(r:EvidenceResearch):
+    if not r.csv_text: raise HTTPException(400,'Supply a matching historical OHLCV CSV; synthetic fallback prohibited')
+    try:
+        bars=load_csv(r.csv_text); rows=EvidenceStore(store).asof(r.symbol,bars[-1].time)
+        return {'asof':bars[-1].time,'strategies':event_signals(bars,rows),'source':'User supplied CSV and evidence; research only'}
+    except (ValueError,KeyError,TypeError,OverflowError) as e: raise HTTPException(400,str(e))
+
+@app.get('/api/providers/sec/{cik}',dependencies=[Depends(guard)])
+def sec_submissions(cik:str):
+    from .providers import SECSubmissions,ProviderUnavailable
+    try: return SECSubmissions(os.getenv('SEC_USER_AGENT')).fetch(cik)
+    except ProviderUnavailable as e: raise HTTPException(503,str(e))

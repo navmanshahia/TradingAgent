@@ -1,0 +1,42 @@
+"""Idempotent additive migrations preserving v0.1 ledgers."""
+def migrate(c):
+    c.execute('CREATE TABLE IF NOT EXISTS schema_version(version INTEGER PRIMARY KEY)')
+    c.execute('CREATE TABLE IF NOT EXISTS order_intents(id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS marks(symbol TEXT PRIMARY KEY, price INTEGER NOT NULL, asof TEXT NOT NULL, source TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS managed(position_id TEXT PRIMARY KEY, opened_bar TEXT NOT NULL, trail_bps INTEGER NOT NULL, high_water INTEGER NOT NULL, max_bars INTEGER NOT NULL, bars_seen INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(position_id) REFERENCES positions(id) ON DELETE CASCADE)')
+    c.execute('CREATE TABLE IF NOT EXISTS market_bars(symbol TEXT NOT NULL, asof TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(symbol,asof))')
+    c.execute('CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY,symbol TEXT NOT NULL,threshold INTEGER NOT NULL,direction TEXT NOT NULL,triggered TEXT)')
+    c.execute('CREATE TABLE IF NOT EXISTS agent_runs(id TEXT PRIMARY KEY, agent_id INTEGER NOT NULL, opportunity_id TEXT NOT NULL, timestamp TEXT NOT NULL, payload TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS experiments(id TEXT PRIMARY KEY,timestamp TEXT NOT NULL,payload TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS predictions(id TEXT PRIMARY KEY, timestamp TEXT NOT NULL,payload TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS outcomes(id TEXT PRIMARY KEY, timestamp TEXT NOT NULL,payload TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS equity_peaks(department TEXT PRIMARY KEY, peak INTEGER NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS day_equity(department TEXT NOT NULL, day TEXT NOT NULL, equity INTEGER NOT NULL, PRIMARY KEY(department,day))')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(2)')
+    c.execute('CREATE TABLE IF NOT EXISTS auto_runs(id TEXT PRIMARY KEY, symbol TEXT UNIQUE NOT NULL, department TEXT NOT NULL, mode TEXT NOT NULL, state TEXT NOT NULL, cursor INTEGER NOT NULL, total INTEGER NOT NULL, seed INTEGER NOT NULL, strategy TEXT NOT NULL, qualification TEXT NOT NULL, pending TEXT, created TEXT NOT NULL, updated TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS auto_tasks(id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES auto_runs(id), opportunity TEXT NOT NULL, agent INTEGER NOT NULL, kind TEXT NOT NULL, priority INTEGER NOT NULL, asof TEXT NOT NULL, payload TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT, created TEXT NOT NULL, finished TEXT)')
+    c.execute('CREATE INDEX IF NOT EXISTS auto_tasks_queue ON auto_tasks(run_id,state,priority,created)')
+    c.execute('CREATE TABLE IF NOT EXISTS auto_decisions(id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES auto_runs(id), asof TEXT NOT NULL, decision TEXT NOT NULL, payload TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS auto_learning(id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES auto_runs(id), asof TEXT NOT NULL, payload TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS auto_agent_config(agent INTEGER PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1)')
+    c.executemany('INSERT OR IGNORE INTO auto_agent_config(agent,enabled) VALUES(?,1)',[(i,) for i in range(1,26)])
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(3)')
+    c.execute('CREATE TABLE IF NOT EXISTS auto_shadows(id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES auto_runs(id), position_id TEXT NOT NULL, asof TEXT NOT NULL, entry INTEGER NOT NULL, stop INTEGER NOT NULL, target INTEGER NOT NULL, qty INTEGER NOT NULL, bars_seen INTEGER NOT NULL DEFAULT 0, exit_price INTEGER, exit_asof TEXT, pnl INTEGER, reason TEXT)')
+    for table in ('predictions','outcomes'):
+        for op in ('UPDATE','DELETE'):
+            c.execute(f"CREATE TRIGGER IF NOT EXISTS immutable_{table}_{op.lower()} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'Journal append-only'); END")
+
+    c.execute("""CREATE TABLE IF NOT EXISTS pending_orders(
+        id TEXT PRIMARY KEY, department TEXT NOT NULL REFERENCES portfolios(name), symbol TEXT NOT NULL,
+        kind TEXT NOT NULL, qty INTEGER NOT NULL, cap INTEGER NOT NULL, stop INTEGER NOT NULL,
+        target INTEGER NOT NULL, submitted TEXT NOT NULL, expires TEXT NOT NULL,
+        state TEXT NOT NULL, reserved INTEGER NOT NULL, reserved_risk INTEGER NOT NULL,
+        filled_qty INTEGER NOT NULL DEFAULT 0, fill_id TEXT, reason TEXT, intent TEXT NOT NULL)""")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS pending_symbol ON pending_orders(symbol) WHERE state='open'")
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(4)')
+    c.execute('''CREATE TABLE IF NOT EXISTS evidence_records(
+        id TEXT PRIMARY KEY, symbol TEXT NOT NULL, category TEXT NOT NULL,
+        available_at TEXT NOT NULL, source TEXT NOT NULL, payload TEXT NOT NULL, imported_at TEXT NOT NULL)''')
+    c.execute('CREATE INDEX IF NOT EXISTS evidence_asof ON evidence_records(symbol,category,available_at)')
+    for op in ('UPDATE','DELETE'):
+        c.execute(f"CREATE TRIGGER IF NOT EXISTS evidence_immutable_{op.lower()} BEFORE {op} ON evidence_records BEGIN SELECT RAISE(ABORT,'Evidence append-only'); END")

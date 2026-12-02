@@ -1,9 +1,79 @@
-# QUANT NEXUS — TradingAgent
+# QUANT NEXUS v0.4 — local order lifecycle and evidence research
 
-Autonomous quantitative paper-trading research platform.
+Local quantitative research workstation. **Paper simulation only; no live execution code, no Webull order execution.**
 
-**Repository import status:** Release documentation is being published first. The complete v0.4 source archive must still be imported; this documentation-only repository is not runnable yet.
+## Install and start
 
-The v0.4 local release reported 67 passing automated tests, 25 agent roles with local analysis logic, 14 backtestable strategies and six research-only strategies. External Webull order execution is not verified or enabled. Real-money trading is disabled. No Claude subscription or paid AI API is required.
+Extract the archive. From the `quant-nexus` folder, with Python 3.11+:
 
-See PROJECT_STATUS.md, HANDOFF.md and TESTING_REPORT.md for the v0.4 release evidence and outstanding tasks. The original source archive contains its full README and setup instructions; import that archive at the repository root before starting development.
+```sh
+python -m venv .venv
+```
+
+Windows PowerShell: `.\.venv\Scripts\Activate.ps1`; macOS/Linux: `source .venv/bin/activate`.
+
+```sh
+python -m pip install -r requirements.txt
+python -m uvicorn nexus.api:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000. API: http://127.0.0.1:8000/docs. Optional Docker configuration: `docker compose up --build` (not tested here). Do not expose the development app publicly.
+
+## Autonomous laboratory (new in v0.3)
+
+Open **Autonomous lab**. Choose a department, rule and number of bars. Observation mode does not trade. To run the explicitly synthetic experimental strategy, select Autonomous synthetic experiment and check Permit simulated entries. The default Trend continuation rule passes the fixed synthetic smoke gate; other rules may be rejected. No real market strategy is validated.
+
+In a second terminal with the same virtual environment and NEXUS_DB setting, run:
+
+```sh
+python -m nexus.worker --interval 0.5
+```
+
+The worker advances the persisted synthetic sequence and runs each queued task. Alternatively click Step one bar repeatedly. Pause freezes the clock, resume continues, cancel liquidates simulated positions at the last mark. Emergency halt blocks new entries while bars and protective exits can still advance. Do not run multiple workers intentionally. Observation is free and no AI APIs are used. Manual/assisted mode inside the runner currently observes; the existing manual paper terminal remains available separately. The chosen department ledger is affected by experimental paper trades; use the isolated demo below to avoid changing existing data.
+
+For a fresh, isolated, no-credentials demonstration:
+
+```sh
+python -m nexus.demo
+```
+
+The demo creates a temporary database, runs 160 synthetic bars, restarts at bar 60, checks ledger reconciliation and prints a JSON report. It never touches your configured portfolio database. To back up the existing local ledger:
+
+```sh
+python -m nexus.backup backup.sqlite3
+```
+
+Stop both services before restoring a backup to NEXUS_DB. Keep the original file separately.
+
+## Existing v0.2 features retained
+
+1. Open **Managed simulation**. Commit a DEMO2 synthetic bar (default close $100). Create a managed buy with stop $98 and target $105. The engine sizes the position using deterministic rules and a simulated close-plus-5-bps fill.
+2. Submit another later bar with high above $105 or low below $98. The engine automatically records a simulated exit. A bar touching both uses conservative stop-first ordering. Gap stops can lose more than planned. Trailing stop changes take effect on the next bar. Halt blocks new entries but preserves protective exits.
+3. Create an alert, then submit a new bar meeting its threshold. Alerts are one-shot and are recorded in the tape and audit journal.
+4. In **Research & predictions**, choose candidates and run a chronological holdout or tournament. Default candles are synthetic; optionally upload a timezone-aware OHLCV CSV (maximum 2,500 bars). No strategy is approved or promoted automatically. A single holdout is exploratory and repeated testing can contaminate it.
+5. Record a prediction against the latest tape mark and an expiry timestamp later than that mark. Submit subsequent bars and evaluate expired predictions. Outcomes are committed once, using the first available bar at or after expiry.
+6. **Agents** runs the existing 25 role evaluations and now stores each individual result. External-data roles still block; evaluation never authorizes an order.
+7. **Terminal** retains v0.1 manual simulation and chart replay. Manual positions have cost-basis equity proxies and are not automatically closed by tape bars.
+
+## Historical data adapter (optional)
+
+Set `ALPHA_VANTAGE_API_KEY` in your local shell, not in chat or source code. Use `GET /api/providers/daily/AAPL` through API docs. The adapter requests compact daily unadjusted bars, excludes the current date and fails closed on missing/mismatched data. No key is bundled; only mocked contract tests were run. Verify data entitlement, exchange coverage, early close and corporate action handling before financial research. The provider is not wired to continuous scans or execution. Export returned bars to the historical CSV format if needed.
+
+## Safety, migration and tests
+
+Backup your previous SQLite file before replacing project files. Set `NEXUS_DB` to the existing database path to preserve data; startup applies additive migrations through v4. Existing order IDs without intent records reject retry rather than assuming a matching order. All balances remain USD. Only fully marked departments have meaningful marked equity; otherwise values are proxies. No real-money API exists.
+
+`python -m pytest -q` runs tests. See PROJECT_STATUS.md, DEVELOPMENT_ROADMAP.md, TESTING_REPORT.md, INTEGRATIONS.md and SECURITY.md for exact limitations.
+
+## New in v0.4: reserved paper orders and evidence research
+
+The local pending-order gateway supports capped market and resting limit **entries on synthetic DEMO tapes only**. First commit a bar in Managed simulation. Open Pending paper orders, select the same symbol, choose quantity, a maximum price, stop, target and an expiry after the last committed mark. The cash reserve is quantity × cap + $1 entry fee; the risk reserve includes both $1 fees. A later synthetic opening can fill the order (5 bps friction, subject to cap); limit fills are opening-only. The model uses 1% of the prior bar volume as a capacity proxy, not actual available liquidity. Partial execution is terminal and cancels the remainder; no multi-bar residual fills. Orders expire at the first bar at or after expiry. A halt cancels all open reservations. Existing immediate simulated entry methods also respect pending reservations. Protective exits use the existing tape. Daily loss dates still use wall-clock time, not replay dates.
+
+The Evidence research tab stores user-provided research records with explicit publication timestamps. JSON templates are examples, not financial facts. Replace all sample numbers with sourced facts, using consistent monetary units and currency. Query by symbol and historical timestamp; records published later are excluded. The nine research analyzers provide limited deterministic calculations (not connected live agents). Six event-dependent strategy hypotheses can be evaluated against matching historical OHLCV CSV plus imported evidence; none is execution-eligible. The existing 14 technical strategies are unchanged. All rates reported as fractions (e.g. 0.10 means 10%) unless the supplied series uses other units. Sources and timestamps are not independently authenticated. Do not use this as a live signal service.
+
+### Optional read-only providers
+
+- SEC submissions: set `SEC_USER_AGENT` locally to your identifying application name and contact email; request `GET /api/providers/sec/{cik}` using the API docs. This returns recent filing metadata, not holdings or an automatic Form 13F parser. No live request was made during development.
+- Webull: see the official SDK setup at https://developer.webull.com/apis/docs/sdk/. If your account is eligible and you have authorized **sandbox** credentials, install the official SDK locally, then set `WEBULL_SANDBOX_APP_KEY`, `WEBULL_SANDBOX_APP_SECRET`, and `WEBULL_SANDBOX_ACCOUNT_ID` in the local environment. Run `python -m nexus.webull_paper`. It configures the US sandbox host before calling account list, requires an exact CASH account match, and reads balances/positions. No order methods are exposed. Mocked tests only; no connection or Canadian eligibility has been verified. Keep credentials on your own machine; never send them to ChatGPT or commit them. No SDK is required for the normal local application.
+
+All other launch commands and the isolated v0.3 autonomous demo remain supported. This release is not production-ready and does not satisfy the full v1.0 specification.
