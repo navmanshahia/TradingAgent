@@ -64,6 +64,18 @@ def main():
                 section.get_by_role('button',name='Run backtest',exact=True).click()
                 expect(section.locator('.output')).to_contain_text('Pnl',timeout=20000)
                 expect(section.get_by_role('img',name='Research equity curve')).to_be_visible()
+                page.get_by_role('link',name='Paper terminal',exact=True).click()
+                section=page.locator('section.action').filter(has=page.get_by_role('heading',name='Chart imported OHLCV',exact=True))
+                section.get_by_label('Symbol',exact=False).fill('AAPL')
+                section.get_by_label('Source',exact=False).fill('Generated chart fixture')
+                rows=[asdict(b) for b in fixture('AAPL',65)]
+                import io
+                buf=io.StringIO();w=csv.DictWriter(buf,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+                section.locator('textarea').fill(buf.getvalue())
+                section.get_by_role('button',name='Run chart imported ohlcv',exact=True).click()
+                expect(section.get_by_role('img',name='OHLCV candlestick chart')).to_be_visible(timeout=20000)
+                section.get_by_label('Bars displayed').select_option('30')
+                expect(section.locator('figcaption')).to_contain_text('36–65 of 65')
                 assert page.locator('.nav-group a').count()==21
                 assert not errors,errors
                 browser.close()

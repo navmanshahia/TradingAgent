@@ -25,7 +25,7 @@ def config():
 
 READ_EXACT={'/api/status','/api/bars','/api/report.csv','/api/tape','/api/research/history','/api/agents/history','/api/predictions','/api/providers','/api/autonomy','/api/paper/pending','/api/historical/strategies','/api/historical/history','/api/historical-paper','/api/reports/portfolio','/api/shadow','/api/learning/reviews','/api/agent-batches','/api/reports/dispatch-history','/api/market-watch/history','/api/ai/cloud/usage','/api/currency-ledger','/api/auth/whoami','/api/evolution','/api/portfolio-replay','/api/risk/global-exposure','/api/research-schedules'}
 READ_PREFIX=('/api/autonomy/','/api/historical/history/','/api/historical-paper/','/api/shadow/','/api/agent-batches/','/api/currency-ledger/','/api/evolution/','/api/portfolio-replay/')
-RESEARCH_POST={'/api/evaluate','/api/backtest','/api/research/holdout','/api/research/tournament','/api/evidence/asof','/api/evidence/strategies','/api/historical/research','/api/scanner/research','/api/risk/scenario','/api/agent-batches/start','/api/learning/review','/api/evolution/start','/api/data-quality/audit'}
+RESEARCH_POST={'/api/evaluate','/api/backtest','/api/research/holdout','/api/research/tournament','/api/evidence/asof','/api/evidence/strategies','/api/historical/research','/api/scanner/research','/api/risk/scenario','/api/agent-batches/start','/api/learning/review','/api/evolution/start','/api/data-quality/audit','/api/market-analytics/chart','/api/market-analytics/options'}
 def allowed(role,method,path):
     if role not in ROLES:return False
     if role=='operator':return True

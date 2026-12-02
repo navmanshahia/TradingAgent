@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {useWorkspace} from './shell';
+import CandleChart from './candle-chart';
 function human(s){return s.replaceAll('_',' ').replace(/(^|\s)\S/g,t=>t.toUpperCase())}
 function primitive(x){return x===null||['number','string','boolean'].includes(typeof x)}
 function text(x){return x===null?'—':typeof x==='boolean'?(x?'Yes':'No'):String(x)}
@@ -33,7 +34,7 @@ function Result({value,depth=0}){
    return <pre>{JSON.stringify(value,null,2)}</pre>
  }
  const basic=Object.entries(value).filter(([,x])=>primitive(x)),nested=Object.entries(value).filter(([,x])=>!primitive(x));
- return <div>{basic.length>0&&<dl className="facts">{basic.map(([k,v])=><div key={k}><dt>{human(k)}</dt><dd>{text(v)}</dd></div>)}</dl>}{nested.map(([k,v])=><section className="result-section" key={k}><h4>{human(k)}</h4>{k==='curve'&&Array.isArray(v)&&<EquityCurve rows={v}/>}<Result value={v} depth={depth+1}/></section>)}</div>
+ return <div>{basic.length>0&&<dl className="facts">{basic.map(([k,v])=><div key={k}><dt>{human(k)}</dt><dd>{text(v)}</dd></div>)}</dl>}{nested.map(([k,v])=><section className="result-section" key={k}><h4>{human(k)}</h4>{k==='curve'&&Array.isArray(v)&&<EquityCurve rows={v}/>} {k==='candles'&&Array.isArray(v)&&<CandleChart rows={v}/>}<Result value={v} depth={depth+1}/></section>)}</div>
 }
 function save(value,label){const u=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=label.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.json';a.click();URL.revokeObjectURL(u)}
 function Summary({action}){
