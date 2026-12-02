@@ -1,4 +1,4 @@
-# QUANT NEXUS v0.11 — local quantitative research and paper simulation
+# QUANT NEXUS v0.12 — local quantitative research and paper simulation
 
 Local quantitative research workstation. **Paper simulation only; no live execution code, no Webull order execution.**
 
@@ -111,7 +111,7 @@ Optional local two-factor session mode is documented in SECURITY.md; the Setting
 Optional paid OpenAI advisory uses the Responses API (https://developers.openai.com/api/reference/resources/responses/methods/create), disabled by default. Set `NEXUS_ENABLE_OPENAI=1`, `OPENAI_API_KEY`, `NEXUS_OPENAI_MODEL`, `NEXUS_OPENAI_MONTHLY_CENTS`, `NEXUS_OPENAI_INPUT_USD_PER_MILLION` and `NEXUS_OPENAI_OUTPUT_USD_PER_MILLION` locally. Every request requires explicit context-transmission and cost consent; no tool calls, automatic retry or automatic fallback. The local cost reservation is an estimate based on configured prices and input/output bounds, not a guarantee of provider billing. Review actual usage and set provider-side billing controls. Both adapters have mock contract tests only; no actual subscription or cloud requests were made.
 
 ## Current release status
-See [RELEASE_STATUS.md](RELEASE_STATUS.md) for the consolidated verified v0.11 local milestone, integration limitations and remaining v1.0 release blockers.
+See [RELEASE_STATUS.md](RELEASE_STATUS.md) for the consolidated verified v0.12 local milestone, integration limitations and remaining v1.0 release blockers.
 
 ## Separate CAD/USD paper execution ledger
 `/api/currency-ledger/start` opens independent virtual CAD and USD wallets; `/mark` advances a user-supplied timestamped valuation snapshot, `/exchange` explicitly exchanges cash (10 bps simulated spread), `/buy` and `/sell` simulate whole-share fills at the committed mark with one native-currency dollar fee per fill. FIFO partial exits retain native and base-currency costs. Persistent idempotent journal and cash/share reconciliation. Entry gates enforce 0.5% planned trade risk, 10% position, 25% sector, 15% correlated/unknown pair, 3% planned open risk, 2% daily loss and 10% drawdown. The simulation clock is not wall-clock execution. Stops/targets are planned brackets, not automatic orders in this manual ledger; no price freshness guarantee, settlement, corporate actions, taxes, broker execution or full FX cash attribution. Existing five portfolios remain unchanged. All inputs are unverified user-supplied research data.
