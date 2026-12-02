@@ -2,6 +2,7 @@
 FIFO lots, explicit FX and atomic journal. Never sends broker orders.
 """
 import json,uuid,math,re
+from contextlib import nullcontext
 from decimal import Decimal,ROUND_HALF_UP
 from datetime import datetime,timezone
 from .engine import Rejected,exchange_day
@@ -35,7 +36,7 @@ def key(x):
 
 class CurrencyLedger:
     def __init__(self,store):self.s=store
-    def create(self,name,base_currency,initial_cash,usd_cad,asof,source,execution_mode='manual'):
+    def create(self,name,base_currency,initial_cash,usd_cad,asof,source,execution_mode='manual',*,conn=None):
         if execution_mode not in ('manual','managed'):raise Rejected('Invalid paper execution mode')
         if not name.strip() or len(name)>100 or base_currency not in CCY or set(initial_cash)-set(CCY) or not source.strip() or len(source)>1000:raise Rejected('Invalid account, currency or FX provenance')
         rate=str(number(usd_cad,.1,10));at=timestamp(asof)
@@ -44,8 +45,8 @@ class CurrencyLedger:
         if not initial:raise Rejected('Positive virtual funding required')
         aid=uuid.uuid4().hex
         s={'id':aid,'name':name.strip(),'base_currency':base_currency,'initial_cash':cash.copy(),'initial_base_cents':initial,'cash':cash,'usd_cad':rate,'asof':at,'source':source,'marks':{},'lots':[],'history':[],'day':exchange_day(at),'day_base_cents':initial,'peak_cents':initial,'realized_base_cents':0,'realized_native_cents':dict.fromkeys(CCY,0),'environment':'LOCAL PAPER ONLY','execution_mode':execution_mode,'pending':{},'prior_volume':{},'asset_metadata':{},'bar_index':0}
-        with self.s.tx() as c:c.execute('INSERT INTO mc_accounts VALUES(?,?,?)',(aid,now(),dump(s)))
-        return self.status(aid)
+        with (nullcontext(conn) if conn is not None else self.s.tx()) as c:c.execute('INSERT INTO mc_accounts VALUES(?,?,?)',(aid,now(),dump(s)))
+        return self._result(s) if conn is not None else self.status(aid)
     def _load(self,c,aid):
         row=c.execute('SELECT state FROM mc_accounts WHERE id=?',(aid,)).fetchone()
         if not row:raise Rejected('Unknown currency paper account')
@@ -84,9 +85,12 @@ class CurrencyLedger:
         return corr(series(a),series(b))
     def _update_peak(self,s):
         eq,_,_=self._value(s);s['peak_cents']=max(eq,s['peak_cents'])
-    def _operation(self,aid,oid,intent,fn):
+    def _operation(self,aid,oid,intent,fn,*,conn=None,run_id=None):
         key(oid);payload=dump(intent)
-        with self.s.tx() as c:
+        with (nullcontext(conn) if conn is not None else self.s.tx()) as c:
+            owner=c.execute('SELECT id FROM portfolio_replays WHERE account_id=?',(aid,)).fetchone()
+            if owner and owner[0]!=run_id:raise Rejected('Replay-owned paper account')
+            if run_id and (not owner or owner[0]!=run_id):raise Rejected('Invalid replay ownership')
             s=self._load(c,aid)
             old=c.execute('SELECT intent,result FROM mc_events WHERE account_id=? AND id=?',(aid,oid)).fetchone()
             if old:
@@ -191,7 +195,7 @@ class CurrencyLedger:
             return {'price_cents':m['price_cents'],'quantity':qty,'currency':cur,'fee_cents':100,'realized_native_cents':pn,'realized_base_cents':pb,'fill':'explicit simulated mark'}, {symbol:-qty}
         return self._operation(aid,oid,{'kind':'SELL','symbol':symbol,'qty':qty},run)
 
-    def queue(self,aid,oid,symbol,qty,cap,stop,target,trail_bps=0,max_bars=30,expires_bars=1):
+    def queue(self,aid,oid,symbol,qty,cap,stop,target,trail_bps=0,max_bars=30,expires_bars=1,*,conn=None,run_id=None):
         qty=quantity(qty);cap,st,tg=map(amount,(cap,stop,target))
         if type(trail_bps) is not int or not 0<=trail_bps<=5000 or type(max_bars) is not int or not 1<=max_bars<=10000 or type(expires_bars) is not int or not 1<=expires_bars<=100:raise Rejected('Invalid managed order limits')
         if not 0<st<cap<tg or tg-cap<2*(cap-st):raise Rejected('Invalid bracket at price cap')
@@ -208,7 +212,7 @@ class CurrencyLedger:
             if conv(risk,cur,base,rate)>eq*.005 or conv(cap*qty,cur,base,rate)>eq*.10:raise Rejected('Order exceeds planned risk or position cap')
             s['pending'][oid]={'id':oid,'symbol':symbol,'currency':cur,'qty':qty,'cap':cap,'stop':st,'target':tg,'trail_bps':trail_bps,'max_bars':max_bars,'expires_bars':expires_bars,'submitted_index':s['bar_index'],'reserved':reserved,'risk':risk}
             return {'order':s['pending'][oid].copy()},{}
-        return self._operation(aid,oid,{'kind':'QUEUE','symbol':symbol,'qty':qty,'cap':cap,'stop':st,'target':tg,'trail_bps':trail_bps,'max_bars':max_bars,'expires_bars':expires_bars},run)
+        return self._operation(aid,oid,{'kind':'QUEUE','symbol':symbol,'qty':qty,'cap':cap,'stop':st,'target':tg,'trail_bps':trail_bps,'max_bars':max_bars,'expires_bars':expires_bars},run,conn=conn,run_id=run_id)
     def cancel_order(self,aid,oid,order_id):
         def run(c,s):
             if order_id not in s['pending']:raise Rejected('Unknown open managed order')
@@ -223,7 +227,7 @@ class CurrencyLedger:
         s['cash'][cur]+=proceeds;s['realized_native_cents'][cur]+=pn;s['realized_base_cents']+=pb
         s['lots'].remove(lot)
         return {'lot_id':lot['id'],'symbol':lot['symbol'],'currency':cur,'qty':qty,'price_cents':price,'fee_cents':fee,'reason':reason,'realized_native_cents':pn,'realized_base_cents':pb}
-    def advance(self,aid,oid,asof,usd_cad,source,bars):
+    def advance(self,aid,oid,asof,usd_cad,source,bars,*,conn=None,run_id=None):
         from .market import Bar,validate
         at=timestamp(asof);rate=str(number(usd_cad,.1,10))
         if not source.strip() or len(source)>1000 or not 1<=len(bars)<=100:raise Rejected('Explicit bounded OHLCV and source required')
@@ -285,4 +289,14 @@ class CurrencyLedger:
             s['prior_volume']={sym:x['volume'] for sym,x in clean.items()}
             s['history'].append({'asof':at,'marks':{sym:x['close'] for sym,x in clean.items()}});s['history']=s['history'][-251:]
             return {'fills':fills,'exits':exits,'decisions':decisions,'source':source,'liquidity_model':'entry prior-volume 1%; protective exits full simulated liquidation; stop-first; trailing changes next bar'},shares
-        return self._operation(aid,oid,{'kind':'ADVANCE','asof':at,'rate':rate,'source':source,'bars':clean},run)
+        return self._operation(aid,oid,{'kind':'ADVANCE','asof':at,'rate':rate,'source':source,'bars':clean},run,conn=conn,run_id=run_id)
+
+    def finish_replay(self,aid,oid,*,conn,run_id):
+        def run(c,s):
+            cancelled=list(s['pending']);s['pending']={};shares={};exits=[]
+            for lot in list(s['lots']):
+                sym=lot['symbol'];shares[sym]=shares.get(sym,0)-lot['qty']
+                price=max(1,rnd(Decimal(s['marks'][sym]['price_cents'])*Decimal('.9995')))
+                exits.append(self._protective_exit(s,lot,price,'replay end liquidation'))
+            return {'cancelled':cancelled,'exits':exits},shares
+        return self._operation(aid,oid,{'kind':'FINISH_REPLAY'},run,conn=conn,run_id=run_id)
