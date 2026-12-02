@@ -43,3 +43,29 @@ def test_historical_synchronized_sources(tmp_path):
     assert r.step(out['id'],0)['cursor']==1
     assert r.control(out['id'],'cancel')['state']=='cancelled'
     assert CurrencyLedger(s).status(out['account_id'])['reconciles']
+
+
+def test_fault_after_bar_rolls_back_cursor_and_ledger(tmp_path,monkeypatch):
+    s=Store(str(tmp_path/'fault.db'));r=PortfolioReplay(s);out=r.start(**args());rid=out['id'];aid=out['account_id']
+    before=r.status(rid);ledger_before=CurrencyLedger(s).status(aid)
+    advance=CurrencyLedger.advance
+    def crash(self,*a,**k):
+        advance(self,*a,**k)
+        raise RuntimeError('injected failure after ledger mutation')
+    monkeypatch.setattr(CurrencyLedger,'advance',crash)
+    with pytest.raises(RuntimeError,match='injected'):r.step(rid,0)
+    assert r.status(rid)==before and CurrencyLedger(s).status(aid)==ledger_before
+    monkeypatch.setattr(CurrencyLedger,'advance',advance)
+    r=PortfolioReplay(Store(s.path))
+    assert r.step(rid,0)['cursor']==1
+    assert CurrencyLedger(s).status(aid)['event_count']==1
+
+def test_concurrent_replay_retry_stress(tmp_path):
+    s=Store(str(tmp_path/'stress.db'));r=PortfolioReplay(s);out=r.start(**args());rid=out['id']
+    # 128 simultaneous/repeated calls in 16 batches. Each batch may advance once.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for i in range(16):
+            rs=list(pool.map(lambda _:r.step(rid,i),range(8)))
+            assert all(x['cursor']==i+1 for x in rs)
+    acct=CurrencyLedger(s).status(out['account_id'])
+    assert acct['event_count']==16 and acct['reconciles']
