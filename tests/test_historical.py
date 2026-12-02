@@ -66,3 +66,25 @@ def test_historical_api(tmp_path,monkeypatch):
         assert response.status_code==200,response.text
         assert response.json()['autonomous_eligible'] is False
         assert c.post('/api/historical/research',json=body|{'csv_text':''}).status_code==422
+
+
+def test_historical_history_and_dashboard(tmp_path,monkeypatch):
+    import importlib
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv('NEXUS_DB',str(tmp_path/'history.db'))
+    monkeypatch.delenv('NEXUS_TOKEN',raising=False)
+    import nexus.api as a
+    a=importlib.reload(a)
+    with TestClient(a.app) as c:
+        assert 'id="histform"' in c.get('/').text
+        assert c.get('/api/historical/history').json()==[]
+        body={'symbol':'MSFT','source':'test fixture only','currency':'USD',
+              'csv_text':csv_fixture(65),'candidates':['EMA crossover'],'mode':'single'}
+        r=c.post('/api/historical/research',json=body).json()
+        rows=c.get('/api/historical/history').json()
+        assert len(rows)==1 and rows[0]['id']==r['id']
+        assert c.get('/api/historical/history/'+r['id']).json()==r
+        assert c.get('/api/historical/history/invalid').status_code==404
+        monkeypatch.setenv('NEXUS_TOKEN','test-token')
+        assert c.get('/api/historical/history').status_code==401
+        assert c.get('/api/historical/history',headers={'Authorization':'Bearer test-token'}).status_code==200
