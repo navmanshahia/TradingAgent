@@ -573,3 +573,51 @@ def agent_graph(bid:str):
     try:return run_graph(store,bid)
     except ProviderUnavailable as e:raise HTTPException(503,str(e))
     except Rejected as e:raise HTTPException(409,str(e))
+
+
+from .evolution import EvolutionLab
+class EvolutionProfile(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    currency:str='CAD'
+    champion:str='Trend continuation'
+    initial:float=Field(default=10000,ge=1,le=100000000)
+class EvolutionTrain(BaseModel):
+    csv_text:str=Field(min_length=1,max_length=2000000)
+    source:str=Field(min_length=1,max_length=1000)
+    strategies:list[str]=Field(min_length=1,max_length=4)
+class EvolutionTest(BaseModel):
+    proposal_id:str
+    csv_text:str=Field(min_length=1,max_length=2000000)
+    source:str=Field(min_length=1,max_length=1000)
+    auto_promote:bool=False
+class EvolutionDiscard(BaseModel):
+    proposal_id:str
+class EvolutionControl(BaseModel):
+    action:str
+    version_id:str|None=None
+@app.get('/api/evolution',dependencies=[Depends(guard)])
+def evolution_history():return EvolutionLab(store).history()
+@app.post('/api/evolution/start',dependencies=[Depends(guard)])
+def evolution_start(r:EvolutionProfile):
+    try:return EvolutionLab(store).create(**r.model_dump())
+    except (ValueError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.get('/api/evolution/{pid}',dependencies=[Depends(guard)])
+def evolution_status(pid:str):
+    try:return EvolutionLab(store).status(pid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/evolution/{pid}/train',dependencies=[Depends(guard)])
+def evolution_train(pid:str,r:EvolutionTrain):
+    try:return EvolutionLab(store).propose(pid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/evolution/{pid}/evaluate',dependencies=[Depends(guard)])
+def evolution_test(pid:str,r:EvolutionTest):
+    try:return EvolutionLab(store).evaluate(pid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/evolution/{pid}/discard',dependencies=[Depends(guard)])
+def evolution_discard(pid:str,r:EvolutionDiscard):
+    try:return EvolutionLab(store).discard(pid,r.proposal_id)
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.post('/api/evolution/{pid}/control',dependencies=[Depends(guard)])
+def evolution_control(pid:str,r:EvolutionControl):
+    try:return EvolutionLab(store).control(pid,**r.model_dump())
+    except Rejected as e:raise HTTPException(409,str(e))

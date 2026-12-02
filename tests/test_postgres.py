@@ -79,3 +79,9 @@ def test_pg_api(pg,monkeypatch):
         assert len(c.get('/api/status').json()['portfolios'])==5
         assert c.get('/api/reports/portfolio').json()['all_cash_reconciles']
     monkeypatch.delenv('NEXUS_POSTGRES_DSN')
+
+
+def test_pg_evolution_registry(pg):
+    from nexus.evolution import EvolutionLab
+    l=EvolutionLab(pg);r=l.create('AAPL','CAD','EMA crossover');assert l.status(r['id'])['champion']['parameters']['strategy']=='EMA crossover'
+    assert l.control(r['id'],'retire')['state']=='retired'
