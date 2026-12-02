@@ -109,3 +109,6 @@ def migrate(c):
 
     c.execute('CREATE TABLE IF NOT EXISTS watchlists(id TEXT PRIMARY KEY,updated TEXT NOT NULL,payload TEXT NOT NULL)')
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(19)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS financial_feed_snapshots(id TEXT PRIMARY KEY,symbol TEXT NOT NULL,kind TEXT NOT NULL,received TEXT NOT NULL,payload TEXT NOT NULL)')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(20)')
