@@ -850,3 +850,30 @@ def forward_control(rid:str,r:PortfolioReplayControl):
 def forward_tick(rid:str):
     try:return ForwardPaper(store).tick(rid)
     except (ValueError,TypeError,KeyError,OverflowError) as e:raise HTTPException(409,str(e))
+
+
+from .watchlists import Watchlists
+class WatchlistSave(BaseModel):
+    name:str
+    symbols:list[str]=Field(min_length=1,max_length=50)
+    interval:str='5min'
+    entitlement:str='delayed'
+    wid:str|None=None
+class WatchlistScreen(BaseModel):
+    min_matches:int=Field(default=0,ge=0,le=20)
+    min_relative_volume:float=Field(default=0,ge=0)
+    sort_by:str='matches'
+@app.get('/api/watchlists',dependencies=[Depends(guard)])
+def watchlist_history():return Watchlists(store).history()
+@app.post('/api/watchlists/save',dependencies=[Depends(guard)])
+def watchlist_save(r:WatchlistSave):
+    try:return Watchlists(store).save(**r.model_dump())
+    except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/watchlists/{wid}/screen',dependencies=[Depends(guard)])
+def watchlist_screen(wid:str,r:WatchlistScreen):
+    try:return Watchlists(store).screen(wid,**r.model_dump())
+    except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/watchlists/{wid}/remove',dependencies=[Depends(guard)])
+def watchlist_remove(wid:str):
+    try:return Watchlists(store).remove(wid)
+    except Rejected as e:raise HTTPException(409,str(e))
