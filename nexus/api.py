@@ -758,3 +758,23 @@ def research_schedule_control(sid:str,r:PortfolioReplayControl):
 def research_schedule_events(sid:str):
     try:return ResearchScheduler(store).events(sid)
     except Rejected as e:raise HTTPException(404,str(e))
+
+
+from .global_exposure import GlobalExposure
+class GlobalExposureConfig(BaseModel):
+    capital_cad:float
+    usd_cad:float
+    accounts:list[str]=Field(default_factory=list,max_length=50)
+    legacy_sectors:dict[str,str]=Field(default_factory=dict)
+    include_legacy:bool=True
+    symbol_limit:float=.10
+    sector_limit:float=.25
+    risk_limit:float=.03
+@app.get('/api/risk/global-exposure',dependencies=[Depends(guard)])
+def global_exposure():return GlobalExposure(store).status()
+@app.post('/api/risk/global-exposure/configure',dependencies=[Depends(guard)])
+def global_exposure_config(r:GlobalExposureConfig):
+    try:return GlobalExposure(store).configure(**r.model_dump())
+    except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/risk/global-exposure/clear',dependencies=[Depends(guard)])
+def global_exposure_clear():return GlobalExposure(store).clear()
