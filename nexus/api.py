@@ -664,3 +664,50 @@ def currency_advance(aid:str,r:ManagedCurrencyAdvance):
 def currency_cancel_order(aid:str,r:ManagedCurrencyCancel):
     try:return CurrencyLedger(store).cancel_order(aid,**r.model_dump())
     except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+
+
+from .portfolio_replay import PortfolioReplay
+class ReplayAsset(BaseModel):
+    symbol:str
+    currency:str
+    sector:str
+    strategy:str='Trend continuation'
+    source:str=''
+    csv_text:str=Field(default='',max_length=500000)
+class ReplayFX(BaseModel):
+    asof:str
+    usd_cad:float=Field(ge=.1,le=10)
+    source:str=Field(min_length=1,max_length=1000)
+class PortfolioReplayStart(BaseModel):
+    name:str=Field(min_length=1,max_length=100)
+    base_currency:str='CAD'
+    initial_cash:dict[str,float]
+    assets:list[ReplayAsset]=Field(min_length=1,max_length=8)
+    fx:list[ReplayFX]=Field(min_length=31,max_length=1000)
+    mode:str='observation'
+    experimental:bool=False
+    synthetic:bool=False
+    seed:int=Field(default=42,ge=0,le=1000000)
+    bar_count:int=Field(default=120,ge=31,le=1000)
+class PortfolioReplayStep(BaseModel):
+    expected_cursor:int=Field(ge=0)
+class PortfolioReplayControl(BaseModel):
+    action:str
+@app.get('/api/portfolio-replay',dependencies=[Depends(guard)])
+def portfolio_replay_history():return PortfolioReplay(store).history()
+@app.post('/api/portfolio-replay/start',dependencies=[Depends(guard)])
+def portfolio_replay_start(r:PortfolioReplayStart):
+    try:return PortfolioReplay(store).start(**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+@app.get('/api/portfolio-replay/{rid}',dependencies=[Depends(guard)])
+def portfolio_replay_status(rid:str):
+    try:return PortfolioReplay(store).status(rid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/portfolio-replay/{rid}/step',dependencies=[Depends(guard)])
+def portfolio_replay_step(rid:str,r:PortfolioReplayStep):
+    try:return PortfolioReplay(store).step(rid,r.expected_cursor)
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.post('/api/portfolio-replay/{rid}/control',dependencies=[Depends(guard)])
+def portfolio_replay_control(rid:str,r:PortfolioReplayControl):
+    try:return PortfolioReplay(store).control(rid,r.action)
+    except Rejected as e:raise HTTPException(409,str(e))

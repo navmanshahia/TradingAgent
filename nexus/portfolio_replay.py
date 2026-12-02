@@ -6,7 +6,7 @@ Every step and its orders share one database transaction. Source/FX claims are u
 import re,json,uuid
 from datetime import datetime,timedelta,timezone
 from dataclasses import asdict
-from .currency_ledger import CurrencyLedger,amount,conv
+from .currency_ledger import CurrencyLedger,amount,conv,timestamp
 from .engine import Rejected
 from .market import Bar,load_csv,fixture,indicators
 from .strategies import RULES,signal
@@ -40,14 +40,14 @@ class PortfolioReplay:
         if len(fx)!=len(clock):raise Rejected('One explicit FX rate per synchronized bar required')
         rates=[]
         for at,x in zip(clock,fx):
-            if utc(x['asof'])!=at or not .1<=x['usd_cad']<=10 or not x['source'].strip() or len(x['source'])>1000:raise Rejected('FX timestamps/source/rates must match bars')
+            if timestamp(x['asof'])!=at or not .1<=x['usd_cad']<=10 or not x['source'].strip() or len(x['source'])>1000:raise Rejected('FX timestamps/source/rates must match bars')
             rates.append({'asof':at,'usd_cad':x['usd_cad'],'source':x['source'].strip()})
         rid=uuid.uuid4().hex;state={'cursor':0,'state':'running','curve':[],'decisions':[]}
         before=(datetime.fromisoformat(clock[0])-timedelta(microseconds=1)).isoformat()
         with self.s.tx() as c:
             # Initial valuation uses the first supplied scenario FX rate, never a later rate.
             account=self.ledger.create(name,base_currency,initial_cash,rates[0]['usd_cad'],before,'initial scenario FX: '+rates[0]['source'][:970],execution_mode='managed',conn=c)
-            m={'id':rid,'account_id':account['id'],'name':name,'mode':mode,'synthetic':synthetic,'assets':meta,'bars':len(clock),'start':clock[0],'end':clock[-1],'fx_sha256':digest(rates),'initial_base_cents':account['initial_base_cents'],'base_currency':base_currency,'authorization':False,'warning':'Local scenario only; FX and prices unverified. Exact synchronized bars required. No settlement, exchange-calendar verification or broker orders.'}
+            m={'id':rid,'account_id':account['id'],'name':name,'mode':mode,'synthetic':synthetic,'assets':meta,'bars':len(clock),'start':clock[0],'end':clock[-1],'fx_sha256':digest(rates),'initial_base_cents':account['initial_base_cents'],'base_currency':base_currency,'authorization':False,'warning':'Local scenario only; FX and prices unverified. Exact synchronized bars required; supplied FX is assumed available at bar opening and held constant until close. No settlement, exchange-calendar verification or broker orders.'}
             c.execute('INSERT INTO portfolio_replays VALUES(?,?,?,?,?,?)',(rid,account['id'],now(),dump(m),dump({'rows':rows,'fx':rates}),dump(state)))
         return self.status(rid)
     def _load(self,c,rid):
