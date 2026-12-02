@@ -12,7 +12,7 @@ from .agents import evaluate,NAMES
 from .replay import backtest
 from .stream import Tape
 from .research import holdout,tournament,save_experiment,save_agents,prediction,evaluate_predictions
-app=FastAPI(title='QUANT NEXUS',version='0.4.0'); store=Store(); engine=Engine(store); tape=Tape(store)
+app=FastAPI(title='QUANT NEXUS',version='0.5.0'); store=Store(); engine=Engine(store); tape=Tape(store)
 ROOT=Path(__file__).resolve().parents[1]
 # Local use only by default; optional token for API requests. No real broker path exists.
 def guard(request:Request):
@@ -238,3 +238,18 @@ def historical_strategies():
 def historical_run(r:HistoricalResearch):
     try: return historical_research(store,**r.model_dump())
     except (ValueError,KeyError,TypeError,OverflowError) as e: raise HTTPException(400,str(e))
+
+
+@app.get('/api/historical/history',dependencies=[Depends(guard)])
+def historical_history():
+    with store.tx() as c:
+        rows=c.execute("SELECT id,timestamp,payload FROM experiments WHERE json_extract(payload,'$.mode') LIKE 'ISOLATED HISTORICAL %' ORDER BY timestamp DESC LIMIT 50").fetchall()
+        keys=('mode','symbol','source','currency','start','end','bars','initial','final','pnl','status','data_sha256')
+        return [{'id':row['id'],'timestamp':row['timestamp'],'summary':{k:p[k] for k in keys if k in p}} for row in rows for p in [json.loads(row['payload'])]]
+
+@app.get('/api/historical/history/{run_id}',dependencies=[Depends(guard)])
+def historical_detail(run_id:str):
+    with store.tx() as c:
+        row=c.execute("SELECT payload FROM experiments WHERE id=? AND json_extract(payload,'$.mode') LIKE 'ISOLATED HISTORICAL %'",(run_id,)).fetchone()
+    if row is None: raise HTTPException(404,'Historical research run not found')
+    return json.loads(row['payload'])

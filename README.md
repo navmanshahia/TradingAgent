@@ -80,3 +80,5 @@ All other launch commands and the isolated v0.3 autonomous demo remain supported
 
 ## v0.5 research increment (candidate)
 Use API docs `POST /api/historical/research` with explicit ticker, source, CAD/USD currency, OHLCV CSV, candidates and `mode` (`single` or `walk_forward`). No synthetic fallback. `GET /api/historical/strategies` lists all 20 research hypotheses. Walk-forward folds use chronological training, embargo, and disjoint test windows, with isolated marked-equity risk gates and a recorded data/evidence hash. Results are persisted in experiments, never in the five trading portfolios. CAD is a denomination label for each independent experiment, not FX accounting. Research-only; no live execution, real data verification, or strategy approval. This candidate does not complete v0.5 or v1.0.
+
+The Historical research dashboard now supports CSV upload, strategy selection, historical experiment comparison, equity visualization, saved experiment retrieval and JSON export. This is an API/JavaScript syntax-tested local interface, not a browser-rendered production dashboard.

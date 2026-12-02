@@ -22,3 +22,5 @@ Authorized live/historical market data wired to isolated execution, replay-speci
 
 ## v0.5 research candidate
 Added isolated explicit-source historical research API, all 20 strategies as backtest hypotheses, chronological rolling walk-forward with embargo, historical-time daily and drawdown gates for isolated research, dataset/evidence provenance hashes, and tests. The existing synthetic trading engine and its wall-clock limits remain unchanged. CI is required before acceptance. External market feeds, Webull execution, independent agents, production risk/FX, UI, reporting and deployment remain pending.
+
+The historical research dashboard exposes the new API, saved run history and JSON export. The repository is still paper-only and not a complete v1.0 system.
