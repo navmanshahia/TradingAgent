@@ -817,3 +817,35 @@ def market_chart(r:ResearchChart):
 def market_options(r:OptionChain):
     try:return research_chain(**r.model_dump())
     except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+
+
+from .forward_paper import ForwardPaper
+class ForwardPaperStart(BaseModel):
+    symbol:str
+    currency:str='USD'
+    sector:str
+    exchange:str='XNYS'
+    interval:str='5min'
+    entitlement:str='delayed'
+    strategy:str='Trend continuation'
+    initial:float=Field(default=10000,ge=1,le=100000000)
+    experimental:bool=False
+    provider_open_labels:bool=False
+@app.get('/api/forward-paper',dependencies=[Depends(guard)])
+def forward_history():return ForwardPaper(store).history()
+@app.post('/api/forward-paper/start',dependencies=[Depends(guard)])
+def forward_start(r:ForwardPaperStart):
+    try:return ForwardPaper(store).create(**r.model_dump())
+    except (ValueError,TypeError,KeyError,OverflowError) as e:raise HTTPException(409,str(e))
+@app.get('/api/forward-paper/{rid}',dependencies=[Depends(guard)])
+def forward_status(rid:str):
+    try:return ForwardPaper(store).status(rid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/forward-paper/{rid}/control',dependencies=[Depends(guard)])
+def forward_control(rid:str,r:PortfolioReplayControl):
+    try:return ForwardPaper(store).control(rid,r.action)
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.post('/api/forward-paper/{rid}/tick',dependencies=[Depends(guard)])
+def forward_tick(rid:str):
+    try:return ForwardPaper(store).tick(rid)
+    except (ValueError,TypeError,KeyError,OverflowError) as e:raise HTTPException(409,str(e))
