@@ -2,6 +2,7 @@
 Computations use frozen inputs outside the write transaction. No order authority.
 """
 import argparse,json,uuid,time
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime,timezone
@@ -50,16 +51,16 @@ def role(agent,meta,raw,evidence,results):
 
 class AgentQueue:
     def __init__(self,store):self.s=store
-    def start(self,symbol,source,currency,csv_text,strategy='Trend continuation',initial=10000):
+    def start(self,symbol,source,currency,csv_text,strategy='Trend continuation',initial=10000,*,conn=None):
         if not re.fullmatch(r'[A-Z0-9.\-]{1,15}',symbol) or symbol.startswith('DEMO') or not source.strip() or currency not in ('USD','CAD') or strategy not in STRATEGIES or not 1<=initial<=100000000:raise Rejected('Invalid research batch configuration')
         bars=[asdict(x)|{'time':utc(x.time)} for x in load_csv(csv_text)]
         if len(bars)<30 or bars[-1]['time']>utc(now()):raise Rejected('At least 30 completed historical bars required')
-        ev=EvidenceStore(self.s).asof(symbol,bars[-1]['time'])
+        ev=EvidenceStore(self.s).asof(symbol,bars[-1]['time'],conn=conn)
         bid=uuid.uuid4().hex;meta={'id':bid,'symbol':symbol,'source':source,'currency':currency,'strategy':strategy,'initial_cents':round(initial*100),'asof':bars[-1]['time'],'data_sha256':digest(bars),'evidence_sha256':digest(ev),'authorization':False}
-        with self.s.tx() as c:
+        with (nullcontext(conn) if conn is not None else self.s.tx()) as c:
             c.execute('INSERT INTO research_agent_batches VALUES(?,?,?,?,?)',(bid,now(),dump(meta),dump(bars),dump(ev)))
             c.executemany("INSERT INTO research_agent_jobs(batch_id,agent,state,attempts) VALUES(?,?,'queued',0)",[(bid,i) for i in range(1,26)])
-        return self.status(bid)
+        return meta if conn is not None else self.status(bid)
     def _batch(self,c,bid):
         r=c.execute('SELECT * FROM research_agent_batches WHERE id=?',(bid,)).fetchone()
         if not r:raise Rejected('Unknown research agent batch')
