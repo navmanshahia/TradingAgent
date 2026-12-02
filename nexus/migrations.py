@@ -91,3 +91,6 @@ def migrate(c):
         for op in ('UPDATE','DELETE'):
             c.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_immutable_{op.lower()} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'Research registry append-only'); END")
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(14)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS portfolio_replays(id TEXT PRIMARY KEY,account_id TEXT UNIQUE NOT NULL REFERENCES mc_accounts(id),created TEXT NOT NULL,meta TEXT NOT NULL,bars TEXT NOT NULL,state TEXT NOT NULL)')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(15)')

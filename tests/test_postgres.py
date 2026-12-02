@@ -85,3 +85,40 @@ def test_pg_evolution_registry(pg):
     from nexus.evolution import EvolutionLab
     l=EvolutionLab(pg);r=l.create('AAPL','CAD','EMA crossover');assert l.status(r['id'])['champion']['parameters']['strategy']=='EMA crossover'
     assert l.control(r['id'],'retire')['state']=='retired'
+
+
+def test_pg_managed_currency(pg):
+    from nexus.currency_ledger import CurrencyLedger
+    l=CurrencyLedger(pg);aid=l.create('managed','CAD',{'CAD':8000,'USD':2000},1.4,bar(0).time,'fixture',execution_mode='managed')['id']
+    def advance(i,lo):
+        return l.advance(aid,'managed-bar-'+str(i),bar(i).time,1.4,'fixture',[{'symbol':'AAPL','currency':'USD','sector':'tech','open':100,'high':108,'low':lo,'close':100,'volume':200}])
+    advance(1,99);l.queue(aid,'managed-buy-001','AAPL',5,101,98,107)
+    r=advance(2,97);assert r['details']['fills'][0]['filled_qty']==2 and r['details']['exits'][0]['reason']=='stop-first'
+    assert l.status(aid)['reconciles']
+
+
+def test_pg_private_backup_restore(pg,tmp_path):
+    import psycopg
+    from psycopg import sql
+    from nexus.pg_backup import snapshot,restore
+    from nexus.portfolio_replay import PortfolioReplay
+    from test_portfolio_replay import args
+    from pathlib import Path
+    r=PortfolioReplay(pg);out=r.start(**args());rid=out['id']
+    for i in range(32):r.step(rid,i)
+    before=r.status(rid);aid=before['account_id'];account=CurrencyLedger(pg).status(aid)
+    dst=tmp_path/'pg.json';snap=snapshot(pg,dst)
+    assert snap['bytes']>0
+    with pytest.raises(FileExistsError):snapshot(pg,dst)
+    tampered=tmp_path/'tampered.json';raw=json.loads(dst.read_text());raw['payload']['tables']['settings'][0]['value']='tampered';tampered.write_text(json.dumps(raw))
+    target='nexus_restore_'+uuid.uuid4().hex[:20]
+    with pytest.raises(ValueError,match='checksum'):restore(tampered,DSN,target)
+    try:
+        restored=restore(dst,DSN,target);assert restored['status']=='verified copy'
+        new=Store(dsn=DSN,schema=target)
+        assert PortfolioReplay(new).status(rid)==before and CurrencyLedger(new).status(aid)==account
+        assert PortfolioReplay(new).step(rid,32)['cursor']==33
+        assert r.status(rid)==before
+        with pytest.raises(ValueError):restore(dst,DSN,target)
+    finally:
+        with psycopg.connect(DSN,autocommit=True) as c:c.execute(sql.SQL('DROP SCHEMA IF EXISTS {} CASCADE').format(sql.Identifier(target)))
