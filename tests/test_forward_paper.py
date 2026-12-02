@@ -61,3 +61,14 @@ def test_session_successor():
     pytest.importorskip('exchange_calendars')
     o=datetime(2025,7,3,16,59,tzinfo=timezone.utc)
     assert next_open('XNYS',o,timedelta(minutes=1))==datetime(2025,7,7,13,30,tzinfo=timezone.utc)
+
+
+def test_unpromoted_profile_blocks_new_forward_proposal(tmp_path,monkeypatch):
+    s,r,_,_=setup(tmp_path,monkeypatch)
+    from nexus.evolution import EvolutionLab
+    profile=EvolutionLab(s).create('AAPL','USD','Trend continuation')
+    run=r.create('AAPL','USD','tech','XNYS','1min','realtime','Trend continuation',experimental=True,provider_open_labels=True,research_profile_id=profile['id'])
+    r.control(run['id'],'resume')
+    t=START+timedelta(minutes=31,seconds=30);snapshot(s,30,t)
+    assert r.tick(run['id'],clock=t)['proposal'] is None
+    assert 'No compatible promoted version' in r.status(run['id'])['reason']

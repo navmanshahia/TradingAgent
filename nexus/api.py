@@ -831,6 +831,7 @@ class ForwardPaperStart(BaseModel):
     initial:float=Field(default=10000,ge=1,le=100000000)
     experimental:bool=False
     provider_open_labels:bool=False
+    research_profile_id:str|None=None
 @app.get('/api/forward-paper',dependencies=[Depends(guard)])
 def forward_history():return ForwardPaper(store).history()
 @app.post('/api/forward-paper/start',dependencies=[Depends(guard)])
