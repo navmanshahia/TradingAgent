@@ -85,3 +85,13 @@ def test_pg_evolution_registry(pg):
     from nexus.evolution import EvolutionLab
     l=EvolutionLab(pg);r=l.create('AAPL','CAD','EMA crossover');assert l.status(r['id'])['champion']['parameters']['strategy']=='EMA crossover'
     assert l.control(r['id'],'retire')['state']=='retired'
+
+
+def test_pg_managed_currency(pg):
+    from nexus.currency_ledger import CurrencyLedger
+    l=CurrencyLedger(pg);aid=l.create('managed','CAD',{'CAD':8000,'USD':2000},1.4,bar(0).time,'fixture',execution_mode='managed')['id']
+    def advance(i,lo):
+        return l.advance(aid,'managed-bar-'+str(i),bar(i).time,1.4,'fixture',[{'symbol':'AAPL','currency':'USD','sector':'tech','open':100,'high':108,'low':lo,'close':100,'volume':200}])
+    advance(1,99);l.queue(aid,'managed-buy-001','AAPL',5,101,98,107)
+    r=advance(2,97);assert r['details']['fills'][0]['filled_qty']==2 and r['details']['exits'][0]['reason']=='stop-first'
+    assert l.status(aid)['reconciles']
