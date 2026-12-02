@@ -442,3 +442,30 @@ def risk_scenario(r:RiskScenario):
 @app.get('/api/reports/dispatch-history',dependencies=[Depends(guard)])
 def dispatch_history():
     with store.tx() as c:return [dict(r) for r in c.execute('SELECT * FROM report_dispatch ORDER BY created DESC LIMIT 100')]
+
+
+from .market_watch import MarketWatch
+from .cloud_ai import advisory as cloud_advisory,history as cloud_history
+from .providers import ProviderUnavailable
+class MarketWatchRequest(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    interval:str='5min'
+    entitlement:str='delayed'
+@app.post('/api/market-watch/poll',dependencies=[Depends(guard)])
+def market_watch_poll(r:MarketWatchRequest):
+    try:return MarketWatch(store).poll(**r.model_dump())
+    except ProviderUnavailable as e:raise HTTPException(503,str(e))
+    except (ValueError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.get('/api/market-watch/history',dependencies=[Depends(guard)])
+def market_watch_history():return MarketWatch(store).history()
+class CloudAdvisory(BaseModel):
+    question:str=Field(min_length=1,max_length=2000)
+    context:dict
+    consent:bool=False
+@app.post('/api/ai/cloud/advisory',dependencies=[Depends(guard)])
+def paid_advisory(r:CloudAdvisory):
+    try:return cloud_advisory(store,**r.model_dump())
+    except ProviderUnavailable as e:raise HTTPException(503,str(e))
+    except (ValueError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.get('/api/ai/cloud/usage',dependencies=[Depends(guard)])
+def paid_usage():return cloud_history(store)
