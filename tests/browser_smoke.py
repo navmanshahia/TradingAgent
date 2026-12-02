@@ -1,0 +1,73 @@
+"""Real Chromium localhost smoke test; no external data or trading."""
+import csv
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from dataclasses import asdict
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+from nexus.market import fixture
+
+def main():
+    with tempfile.TemporaryDirectory() as td:
+        path=Path(td); csvpath=path/'historical-fixture.csv'
+        rows=[asdict(b) for b in fixture(n=65)]
+        with csvpath.open('w',newline='') as f:
+            writer=csv.DictWriter(f,fieldnames=rows[0]);writer.writeheader();writer.writerows(rows)
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+        url=f'http://127.0.0.1:{port}'
+        env=dict(os.environ,NEXUS_DB=str(path/'smoke.db'));env.pop('NEXUS_TOKEN',None)
+        with (path/'server.log').open('w') as log:
+            server=subprocess.Popen([sys.executable,'-m','uvicorn','nexus.api:app','--host','127.0.0.1','--port',str(port)],env=env,stdout=log,stderr=log)
+            try:
+                for _ in range(100):
+                    try:
+                        with urllib.request.urlopen(url+'/api/status',timeout=1) as response:
+                            if response.status==200:break
+                    except Exception:time.sleep(.2)
+                else:raise RuntimeError('Local application did not start')
+                with sync_playwright() as pw:
+                    browser=pw.chromium.launch(headless=True)
+                    page=browser.new_page(viewport={'width':1280,'height':900})
+                    errors=[];page.on('pageerror',lambda exc:errors.append(str(exc)))
+                    page.goto(url,wait_until='networkidle')
+                    expect(page.locator('#metrics')).to_contain_text('Cash')
+                    def nav(name):page.locator('#nav').get_by_role('button',name=name,exact=True).click()
+                    nav('Historical research')
+                    expect(page.locator('#histcandidates option')).to_have_count(20)
+                    page.locator('#histsymbol').fill('AAPL');page.locator('#histsource').fill('Generated test fixture only')
+                    page.locator('#histcsv').set_input_files(csvpath);page.locator('#histmode').select_option('single')
+                    page.locator('#histsubmit').click()
+                    expect(page.locator('#histmetrics')).to_contain_text('Research only')
+                    expect(page.locator('#histhistory')).to_contain_text('AAPL')
+                    nav('Historical paper trading')
+                    expect(page.locator('#hpstrategy')).to_have_value('Trend continuation')
+                    page.locator('#hpsymbol').fill('AAPL');page.locator('#hpsource').fill('Generated test fixture only')
+                    page.locator('#hpcsv').set_input_files(csvpath);page.locator('#hpstart').click()
+                    expect(page.locator('#hpinfo')).to_contain_text('0/65 bars')
+                    page.get_by_role('button',name='Step one bar',exact=True).click()
+                    expect(page.locator('#hpinfo')).to_contain_text('1/65 bars')
+                    page.locator('#histpaper').get_by_role('button',name='Pause',exact=True).click()
+                    expect(page.locator('#hpinfo')).to_contain_text('paused')
+                    nav('Research scanner')
+                    page.locator('#scansymbols').fill('AAPL');page.locator('#scansource').fill('Generated test fixture only')
+                    page.locator('#scanasof').fill(rows[-1]['time']);page.locator('#scanfiles').set_input_files(csvpath)
+                    page.locator('#scanstart').click()
+                    expect(page.locator('#scanresults')).to_contain_text('AAPL')
+                    nav('Risk & reconciliation')
+                    expect(page.locator('#riskmetrics')).to_contain_text('PASS')
+                    expect(page.locator('#riskhistory')).to_contain_text('AAPL')
+                    assert not errors,errors
+                    browser.close()
+                print('Chromium smoke passed: historical research, paper replay, scanner and reconciliation.')
+            finally:
+                server.terminate()
+                try:server.wait(timeout=10)
+                except subprocess.TimeoutExpired:server.kill();server.wait()
+                if server.returncode not in (0,-15):print((path/'server.log').read_text())
+if __name__=='__main__':main()
