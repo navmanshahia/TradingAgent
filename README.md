@@ -112,3 +112,6 @@ Optional paid OpenAI advisory uses the Responses API (https://developers.openai.
 
 ## Current release status
 See [RELEASE_STATUS.md](RELEASE_STATUS.md) for the consolidated verified v0.8 local milestone, integration limitations and remaining v1.0 release blockers.
+
+## Separate CAD/USD paper execution ledger
+`/api/currency-ledger/start` opens independent virtual CAD and USD wallets; `/mark` advances a user-supplied timestamped valuation snapshot, `/exchange` explicitly exchanges cash (10 bps simulated spread), `/buy` and `/sell` simulate whole-share fills at the committed mark with one native-currency dollar fee per fill. FIFO partial exits retain native and base-currency costs. Persistent idempotent journal and cash/share reconciliation. Entry gates enforce 0.5% planned trade risk, 10% position, 25% sector, 15% correlated/unknown pair, 3% planned open risk, 2% daily loss and 10% drawdown. The simulation clock is not wall-clock execution. Stops/targets are planned brackets, not automatic orders in this manual ledger; no price freshness guarantee, settlement, corporate actions, taxes, broker execution or full FX cash attribution. Existing five portfolios remain unchanged. All inputs are unverified user-supplied research data.

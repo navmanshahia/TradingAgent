@@ -469,3 +469,64 @@ def paid_advisory(r:CloudAdvisory):
     except (ValueError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
 @app.get('/api/ai/cloud/usage',dependencies=[Depends(guard)])
 def paid_usage():return cloud_history(store)
+
+
+from .currency_ledger import CurrencyLedger
+class CurrencyAccount(BaseModel):
+    name:str=Field(min_length=1,max_length=100)
+    base_currency:str='CAD'
+    initial_cash:dict[str,float]
+    usd_cad:float
+    asof:str
+    source:str=Field(min_length=1,max_length=1000)
+class CurrencyMark(BaseModel):
+    symbol:str
+    currency:str
+    sector:str
+    price:float
+class CurrencyMarks(BaseModel):
+    oid:str
+    asof:str
+    usd_cad:float
+    source:str=Field(min_length=1,max_length=1000)
+    marks:list[CurrencyMark]=Field(max_length=100)
+class CurrencyFX(BaseModel):
+    oid:str
+    from_currency:str
+    value:float
+class CurrencyBuy(BaseModel):
+    oid:str
+    symbol:str
+    qty:int=Field(ge=1,le=1000000)
+    stop:float
+    target:float
+class CurrencySell(BaseModel):
+    oid:str
+    symbol:str
+    qty:int=Field(ge=1,le=1000000)
+@app.get('/api/currency-ledger',dependencies=[Depends(guard)])
+def currency_accounts():return CurrencyLedger(store).history()
+@app.post('/api/currency-ledger/start',dependencies=[Depends(guard)])
+def currency_start(r:CurrencyAccount):
+    try:return CurrencyLedger(store).create(**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(400,str(e))
+@app.get('/api/currency-ledger/{aid}',dependencies=[Depends(guard)])
+def currency_status(aid:str):
+    try:return CurrencyLedger(store).status(aid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/currency-ledger/{aid}/mark',dependencies=[Depends(guard)])
+def currency_mark(aid:str,r:CurrencyMarks):
+    try:return CurrencyLedger(store).mark(aid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/currency-ledger/{aid}/exchange',dependencies=[Depends(guard)])
+def currency_exchange(aid:str,r:CurrencyFX):
+    try:return CurrencyLedger(store).exchange(aid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/currency-ledger/{aid}/buy',dependencies=[Depends(guard)])
+def currency_buy(aid:str,r:CurrencyBuy):
+    try:return CurrencyLedger(store).buy(aid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/currency-ledger/{aid}/sell',dependencies=[Depends(guard)])
+def currency_sell(aid:str,r:CurrencySell):
+    try:return CurrencyLedger(store).sell(aid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))

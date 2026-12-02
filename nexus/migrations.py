@@ -71,3 +71,9 @@ def migrate(c):
     c.execute('CREATE TABLE IF NOT EXISTS watch_snapshots(symbol TEXT NOT NULL,interval TEXT NOT NULL,entitlement TEXT NOT NULL,fetched REAL NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(symbol,interval,entitlement))')
     c.execute('CREATE TABLE IF NOT EXISTS cloud_usage(id TEXT PRIMARY KEY,month TEXT NOT NULL,created TEXT NOT NULL,model TEXT NOT NULL,state TEXT NOT NULL,charged_cents INTEGER NOT NULL,input_tokens INTEGER,output_tokens INTEGER)')
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(11)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS mc_accounts(id TEXT PRIMARY KEY,created TEXT NOT NULL,state TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS mc_events(account_id TEXT NOT NULL REFERENCES mc_accounts(id),id TEXT NOT NULL,created TEXT NOT NULL,intent TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(account_id,id))')
+    for op in ('UPDATE','DELETE'):
+        c.execute(f"CREATE TRIGGER IF NOT EXISTS mc_events_immutable_{op.lower()} BEFORE {op} ON mc_events BEGIN SELECT RAISE(ABORT,'Paper journal append-only'); END")
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(12)')
