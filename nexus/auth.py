@@ -25,8 +25,8 @@ class Sessions:
     def login(self,token,otp,*,clock=None):
         if not enabled():raise AuthConfigError('Optional session mode is disabled')
         secret,key=config();t=int(time.time() if clock is None else clock);counter=t//30;bucket=t//300
-        matches=[n for n in (counter-1,counter,counter+1) if n>=0 and hmac.compare_digest(code(key,n),otp)]
-        correct=hmac.compare_digest(token.encode(),secret.encode()) and bool(re.fullmatch(r'\d{6}',otp)) and bool(matches)
+        matches=[n for n in (counter-1,counter,counter+1) if n>=0 and hmac.compare_digest(code(key,n),otp)] if re.fullmatch(r'[0-9]{6}',otp) else []
+        correct=hmac.compare_digest(token.encode(),secret.encode()) and bool(re.fullmatch(r'[0-9]{6}',otp)) and bool(matches)
         seed_id=hashlib.sha256(key).hexdigest();session=secrets.token_urlsafe(32);reason=None
         with self.s.tx() as c:
             c.execute('DELETE FROM auth_rate WHERE bucket<?',(bucket-12,))

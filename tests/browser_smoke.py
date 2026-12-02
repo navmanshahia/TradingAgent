@@ -77,9 +77,9 @@ def main():
                     page.locator('#aqdrain').click()
                     expect(page.locator('#aqinfo')).to_contain_text('25/25 roles',timeout=20000)
                     nav('Strategy learning')
-                    expect(page.locator('#learnhistory')).to_be_visible()
+                    expect(page.locator('#learnhistory')).to_contain_text('No reviews yet')
                     nav('Portfolio scenarios')
-                    expect(page.locator('#dispatchtable')).to_be_visible()
+                    expect(page.locator('#dispatchtable')).to_contain_text('No report deliveries recorded')
                     assert not errors,errors
                     browser.close()
                 print('Chromium smoke passed: historical research, paper replay, scanner and reconciliation.')

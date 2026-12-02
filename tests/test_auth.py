@@ -37,3 +37,8 @@ def test_api_session_and_logout(tmp_path,monkeypatch):
         assert c.get('/api/status',headers=h).status_code==200
         assert c.post('/api/auth/logout',headers=h).json()['revoked']
         assert c.get('/api/status',headers=h).status_code==401
+
+
+def test_nonascii_otp_rejected(tmp_path,monkeypatch):
+    configure(monkeypatch);a=Sessions(Store(str(tmp_path/'unicode.db')))
+    with pytest.raises(AuthError):a.login(TOKEN,'１２３４５６',clock=1740000000)
