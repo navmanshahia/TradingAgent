@@ -500,6 +500,7 @@ class CurrencyAccount(BaseModel):
     asof:str
     source:str=Field(min_length=1,max_length=1000)
     execution_mode:str='manual'
+    settlement_mode:str='instant'
 class CurrencyMark(BaseModel):
     symbol:str
     currency:str

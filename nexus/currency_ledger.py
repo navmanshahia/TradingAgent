@@ -9,6 +9,7 @@ from .engine import Rejected,exchange_day
 from .store import now
 from .historical_paper import dump
 from .portfolio_risk import corr
+from .settlement import available,locked,credit,release,due_date,calendar
 
 CCY=('CAD','USD')
 def number(x,lo,hi):
@@ -36,7 +37,11 @@ def key(x):
 
 class CurrencyLedger:
     def __init__(self,store):self.s=store
-    def create(self,name,base_currency,initial_cash,usd_cad,asof,source,execution_mode='manual',*,conn=None):
+    def create(self,name,base_currency,initial_cash,usd_cad,asof,source,execution_mode='manual',settlement_mode='instant',*,conn=None):
+        if settlement_mode not in ('instant','t1'):raise Rejected('Invalid settlement mode')
+        if settlement_mode=='t1':
+            year=datetime.fromisoformat(timestamp(asof)).year
+            calendar('XNYS',year);calendar('XTSE',year)
         if execution_mode not in ('manual','managed'):raise Rejected('Invalid paper execution mode')
         if not name.strip() or len(name)>100 or base_currency not in CCY or set(initial_cash)-set(CCY) or not source.strip() or len(source)>1000:raise Rejected('Invalid account, currency or FX provenance')
         rate=str(number(usd_cad,.1,10));at=timestamp(asof)
@@ -44,13 +49,13 @@ class CurrencyLedger:
         initial=sum(conv(v,k,base_currency,rate) for k,v in cash.items())
         if not initial:raise Rejected('Positive virtual funding required')
         aid=uuid.uuid4().hex
-        s={'id':aid,'name':name.strip(),'base_currency':base_currency,'initial_cash':cash.copy(),'initial_base_cents':initial,'cash':cash,'usd_cad':rate,'asof':at,'source':source,'marks':{},'lots':[],'history':[],'day':exchange_day(at),'day_base_cents':initial,'peak_cents':initial,'realized_base_cents':0,'realized_native_cents':dict.fromkeys(CCY,0),'environment':'LOCAL PAPER ONLY','execution_mode':execution_mode,'pending':{},'prior_volume':{},'asset_metadata':{},'bar_index':0}
+        s={'id':aid,'name':name.strip(),'base_currency':base_currency,'initial_cash':cash.copy(),'initial_base_cents':initial,'cash':cash,'usd_cad':rate,'asof':at,'source':source,'marks':{},'lots':[],'history':[],'day':exchange_day(at),'day_base_cents':initial,'peak_cents':initial,'realized_base_cents':0,'realized_native_cents':dict.fromkeys(CCY,0),'environment':'LOCAL PAPER ONLY','execution_mode':execution_mode,'pending':{},'prior_volume':{},'asset_metadata':{},'bar_index':0,'settlement_mode':settlement_mode,'unsettled':[]}
         with (nullcontext(conn) if conn is not None else self.s.tx()) as c:c.execute('INSERT INTO mc_accounts VALUES(?,?,?)',(aid,now(),dump(s)))
         return self._result(s) if conn is not None else self.status(aid)
     def _load(self,c,aid):
         row=c.execute('SELECT state FROM mc_accounts WHERE id=?',(aid,)).fetchone()
         if not row:raise Rejected('Unknown currency paper account')
-        s=json.loads(row[0]);s.setdefault('execution_mode','manual');s.setdefault('pending',{});s.setdefault('prior_volume',{});s.setdefault('asset_metadata',{});s.setdefault('bar_index',0);return s
+        s=json.loads(row[0]);s.setdefault('execution_mode','manual');s.setdefault('pending',{});s.setdefault('prior_volume',{});s.setdefault('asset_metadata',{});s.setdefault('bar_index',0);s.setdefault('settlement_mode','instant');s.setdefault('unsettled',[]);return s
     def _value(self,s):
         base=s['base_currency'];rate=s['usd_cad'];sectors={};positions={}
         for lot in s['lots']:
@@ -64,7 +69,7 @@ class CurrencyLedger:
         return list(s['cash'].items())+[(x['currency'],s['marks'][x['symbol']]['price_cents']*x['qty']) for x in s['lots']]
     def _result(self,s):
         eq,sec,pos=self._value(s)
-        return {k:v for k,v in s.items() if k!='history'}|{'equity_base_cents':eq,'sector_values_base_cents':sec,'position_values_base_cents':pos,'available_cash':{k:s['cash'][k]-sum(x['reserved'] for x in s['pending'].values() if x['currency']==k) for k in CCY},'drawdown':max(0,1-eq/s['peak_cents']),'risk_policy':{'per_trade':.005,'position':.10,'sector':.25,'correlated_pair':.15,'correlation_threshold':.8,'daily_loss':.02,'drawdown':.10,'total_open_risk':.03},'authorization':False}
+        return {k:v for k,v in s.items() if k!='history'}|{'equity_base_cents':eq,'sector_values_base_cents':sec,'position_values_base_cents':pos,'available_cash':{k:available(s,k) for k in CCY},'unsettled_cash':{k:locked(s,k) for k in CCY},'drawdown':max(0,1-eq/s['peak_cents']),'risk_policy':{'per_trade':.005,'position':.10,'sector':.25,'correlated_pair':.15,'correlation_threshold':.8,'daily_loss':.02,'drawdown':.10,'total_open_risk':.03},'authorization':False}
     def status(self,aid):
         with self.s.tx() as c:
             s=self._load(c,aid);r=self._result(s)
@@ -110,7 +115,7 @@ class CurrencyLedger:
                 return json.loads(old['result'])
             before=s['cash'].copy();before_equity=self._value(s)[0];exposure=self._native_exposure(s)
             details,shares=fn(c,s)
-            if any(v<0 for v in s['cash'].values()):raise RuntimeError('Negative wallet invariant')
+            if any(v<0 for v in s['cash'].values()) or any(available(s,k)<0 for k in CCY):raise RuntimeError('Negative available wallet invariant')
             self._update_peak(s)
             eq=self._value(s)[0];fx_revalue=sum(conv(v,k,s['base_currency'],s['usd_cad']) for k,v in exposure)-before_equity
             remaining=eq-before_equity-fx_revalue
@@ -140,10 +145,11 @@ class CurrencyLedger:
                 if old and any(old[k]!=x[k] for k in ('currency','sector')):raise Rejected('Symbol currency and sector may not change in an account')
             day=exchange_day(at)
             if day!=s['day']:s.update(day=day,day_base_cents=self._value(s)[0])
+            matured=release(s,day)
             s.update(asof=at,usd_cad=rate,source=source,marks=clean)
             s['history'].append({'asof':at,'marks':{k:v['price_cents'] for k,v in clean.items()}})
             s['history']=s['history'][-251:]
-            return {'marks':len(clean),'usd_cad':rate,'source':source},{}
+            return {'marks':len(clean),'usd_cad':rate,'source':source,'settled':matured},{}
         return self._operation(aid,oid,{'kind':'MARK','asof':at,'rate':rate,'source':source,'marks':clean},run)
     def exchange(self,aid,oid,from_currency,value):
         n=amount(value)
@@ -151,8 +157,7 @@ class CurrencyLedger:
         to=next(k for k in CCY if k!=from_currency)
         def run(c,s):
             if c.execute("SELECT value FROM settings WHERE key='halt'").fetchone()[0]=='true':raise Rejected('Emergency halt')
-            reserved=sum(x['reserved'] for x in s['pending'].values() if x['currency']==from_currency)
-            if s['cash'][from_currency]-reserved<n:raise Rejected('Insufficient unreserved wallet cash')
+            if available(s,from_currency)<n:raise Rejected('Insufficient unreserved wallet cash')
             gross=conv(n,from_currency,to,s['usd_cad']);net=rnd(Decimal(gross)*Decimal('.999'))
             if net<=0:raise Rejected('Conversion too small')
             s['cash'][from_currency]-=n;s['cash'][to]+=net
@@ -167,7 +172,8 @@ class CurrencyLedger:
         eq,sec,pos=self._value(s)
         if eq<=s['day_base_cents']*.98 or eq<=s['peak_cents']*.90:raise Rejected('Daily loss or drawdown entry gate')
         cost=e*qty+100;v=conv(e*qty,cur,base,rate);risk=conv((e-st)*qty+200,cur,base,rate)
-        if cost>s['cash'][cur]-sum(x['reserved'] for x in s['pending'].values() if x['currency']==cur):raise Rejected('Insufficient native-currency cash; convert explicitly')
+        if s['settlement_mode']=='t1':due_date(cur,s['day'])
+        if cost>available(s,cur):raise Rejected('Insufficient native-currency cash; convert explicitly')
         if risk>eq*.005:raise Rejected('Per-trade planned risk cap')
         if pos.get(symbol,0)+v>eq*.10:raise Rejected('Position concentration cap')
         if sec.get(m['sector'],0)+v>eq*.25:raise Rejected('Sector concentration cap')
@@ -204,11 +210,13 @@ class CurrencyLedger:
                 lot['qty']-=take;lot['native_cost']-=a;lot['base_cost']-=b;native+=a;base_cost+=b;left-=take
             s['lots']=[x for x in s['lots'] if x['qty']]
             proceeds=m['price_cents']*qty-100
-            if s['cash'][cur]+proceeds<0:raise Rejected('Insufficient cash for exit commission')
+            if available(s,cur)+proceeds<0:raise Rejected('Insufficient cash for exit commission')
+            if s['settlement_mode']=='t1':due_date(cur,s['day'])
+            due=credit(s,cur,proceeds)
             s['cash'][cur]+=proceeds
             pn=proceeds-native;pb=conv(proceeds,cur,s['base_currency'],s['usd_cad'])-base_cost
             s['realized_native_cents'][cur]+=pn;s['realized_base_cents']+=pb
-            return {'price_cents':m['price_cents'],'quantity':qty,'currency':cur,'fee_cents':100,'realized_native_cents':pn,'realized_base_cents':pb,'fill':'explicit simulated mark'}, {symbol:-qty}
+            return {'price_cents':m['price_cents'],'quantity':qty,'currency':cur,'fee_cents':100,'realized_native_cents':pn,'realized_base_cents':pb,'fill':'explicit simulated mark','settlement_due':due}, {symbol:-qty}
         return self._operation(aid,oid,{'kind':'SELL','symbol':symbol,'qty':qty},run)
 
     def queue(self,aid,oid,symbol,qty,cap,stop,target,trail_bps=0,max_bars=30,expires_bars=1,*,conn=None,run_id=None):
@@ -224,7 +232,7 @@ class CurrencyLedger:
             cur=m['currency'];base=s['base_currency'];rate=s['usd_cad'];reserved=cap*qty+100;risk=(cap-st)*qty+200
             eq,sec,pos=self._value(s)
             if eq<=s['day_base_cents']*.98 or eq<=s['peak_cents']*.90:raise Rejected('Daily loss or drawdown entry gate')
-            if reserved+sum(x['reserved'] for x in s['pending'].values() if x['currency']==cur)>s['cash'][cur]:raise Rejected('Insufficient native-currency reservation')
+            if reserved>available(s,cur):raise Rejected('Insufficient native-currency reservation')
             if conv(risk,cur,base,rate)>eq*.005 or conv(cap*qty,cur,base,rate)>eq*.10:raise Rejected('Order exceeds planned risk or position cap')
             s['pending'][oid]={'id':oid,'symbol':symbol,'currency':cur,'qty':qty,'cap':cap,'stop':st,'target':tg,'trail_bps':trail_bps,'max_bars':max_bars,'expires_bars':expires_bars,'submitted_index':s['bar_index'],'reserved':reserved,'risk':risk}
             return {'order':s['pending'][oid].copy()},{}
@@ -240,9 +248,10 @@ class CurrencyLedger:
         cur=lot['currency'];qty=lot['qty'];fee=min(100,price*qty)
         proceeds=price*qty-fee
         pn=proceeds-lot['native_cost'];pb=conv(proceeds,cur,s['base_currency'],s['usd_cad'])-lot['base_cost']
+        due=credit(s,cur,proceeds)
         s['cash'][cur]+=proceeds;s['realized_native_cents'][cur]+=pn;s['realized_base_cents']+=pb
         s['lots'].remove(lot)
-        return {'lot_id':lot['id'],'symbol':lot['symbol'],'currency':cur,'qty':qty,'price_cents':price,'fee_cents':fee,'reason':reason,'realized_native_cents':pn,'realized_base_cents':pb}
+        return {'lot_id':lot['id'],'symbol':lot['symbol'],'currency':cur,'qty':qty,'price_cents':price,'fee_cents':fee,'reason':reason,'settlement_due':due,'realized_native_cents':pn,'realized_base_cents':pb}
     def advance(self,aid,oid,asof,usd_cad,source,bars,*,conn=None,run_id=None):
         from .market import Bar,validate
         at=timestamp(asof);rate=str(number(usd_cad,.1,10))
@@ -265,6 +274,9 @@ class CurrencyLedger:
                 s['asset_metadata'][sym]=meta
             day=exchange_day(at)
             if day!=s['day']:s.update(day=day,day_base_cents=self._value(s)[0])
+            if s['settlement_mode']=='t1':
+                for sym in required:due_date(clean[sym]['currency'],day)
+            matured=release(s,day)
             s.update(asof=at,usd_cad=rate,source=source,bar_index=s['bar_index']+1)
             # Opening valuation and liquidity use only the opening price and previous bar volume.
             s['marks']={sym:{'currency':x['currency'],'sector':x['sector'],'price_cents':x['open']} for sym,x in clean.items()}
@@ -304,7 +316,7 @@ class CurrencyLedger:
             s['marks']={sym:{'currency':x['currency'],'sector':x['sector'],'price_cents':x['close']} for sym,x in clean.items()}
             s['prior_volume']={sym:x['volume'] for sym,x in clean.items()}
             s['history'].append({'asof':at,'marks':{sym:x['close'] for sym,x in clean.items()}});s['history']=s['history'][-251:]
-            return {'fills':fills,'exits':exits,'decisions':decisions,'source':source,'liquidity_model':'entry prior-volume 1%; protective exits full simulated liquidation; stop-first; trailing changes next bar'},shares
+            return {'fills':fills,'exits':exits,'decisions':decisions,'settled':matured,'source':source,'liquidity_model':'entry prior-volume 1%; protective exits full simulated liquidation; stop-first; trailing changes next bar'},shares
         return self._operation(aid,oid,{'kind':'ADVANCE','asof':at,'rate':rate,'source':source,'bars':clean},run,conn=conn,run_id=run_id)
 
     def finish_replay(self,aid,oid,*,conn,run_id):
