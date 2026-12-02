@@ -499,6 +499,7 @@ class CurrencyAccount(BaseModel):
     usd_cad:float
     asof:str
     source:str=Field(min_length=1,max_length=1000)
+    execution_mode:str='manual'
 class CurrencyMark(BaseModel):
     symbol:str
     currency:str
@@ -621,3 +622,45 @@ def evolution_discard(pid:str,r:EvolutionDiscard):
 def evolution_control(pid:str,r:EvolutionControl):
     try:return EvolutionLab(store).control(pid,**r.model_dump())
     except Rejected as e:raise HTTPException(409,str(e))
+
+
+class ManagedCurrencyOrder(BaseModel):
+    oid:str
+    symbol:str
+    qty:int=Field(ge=1,le=1000000)
+    cap:float
+    stop:float
+    target:float
+    trail_bps:int=Field(default=0,ge=0,le=5000)
+    max_bars:int=Field(default=30,ge=1,le=10000)
+    expires_bars:int=Field(default=1,ge=1,le=100)
+class ManagedCurrencyBar(BaseModel):
+    symbol:str
+    currency:str
+    sector:str
+    open:float
+    high:float
+    low:float
+    close:float
+    volume:int=Field(ge=0,le=1000000000000)
+class ManagedCurrencyAdvance(BaseModel):
+    oid:str
+    asof:str
+    usd_cad:float
+    source:str=Field(min_length=1,max_length=1000)
+    bars:list[ManagedCurrencyBar]=Field(min_length=1,max_length=100)
+class ManagedCurrencyCancel(BaseModel):
+    oid:str
+    order_id:str
+@app.post('/api/currency-ledger/{aid}/queue',dependencies=[Depends(guard)])
+def currency_queue(aid:str,r:ManagedCurrencyOrder):
+    try:return CurrencyLedger(store).queue(aid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/currency-ledger/{aid}/advance',dependencies=[Depends(guard)])
+def currency_advance(aid:str,r:ManagedCurrencyAdvance):
+    try:return CurrencyLedger(store).advance(aid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/currency-ledger/{aid}/cancel-order',dependencies=[Depends(guard)])
+def currency_cancel_order(aid:str,r:ManagedCurrencyCancel):
+    try:return CurrencyLedger(store).cancel_order(aid,**r.model_dump())
+    except (ValueError,TypeError,OverflowError,KeyError) as e:raise HTTPException(409,str(e))
