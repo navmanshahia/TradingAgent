@@ -21,7 +21,10 @@ class AlphaVantageDaily:
             response.raise_for_status(); data=response.json()
             series=data.get('Time Series (Daily)'); meta=data.get('Meta Data',{})
             if not series or meta.get('2. Symbol','').upper()!=symbol: raise ProviderUnavailable('No matching daily series; check provider permissions, symbol and quota')
-            tz=ZoneInfo(meta.get('5. Time Zone','US/Eastern'))
+            zone=meta.get('5. Time Zone','America/New_York')
+            # Minimal IANA installations may omit legacy backward-link names.
+            zone={'US/Eastern':'America/New_York','US/Central':'America/Chicago','US/Mountain':'America/Denver','US/Pacific':'America/Los_Angeles'}.get(zone,zone)
+            tz=ZoneInfo(zone)
             # Daily close timestamps for conventional sessions only; exclude current day
             # to avoid incomplete bars. Early close/corporate-action semantics not verified.
             today=datetime.now(tz).date(); bars=[]

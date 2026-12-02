@@ -92,3 +92,16 @@ def test_historical_provider_contract():
         with pytest.raises(ProviderUnavailable): AlphaVantageDaily('test-not-real',c).fetch('MSFT')
     with httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(200,json={'Note':'quota'}))) as c:
         with pytest.raises(ProviderUnavailable): AlphaVantageDaily('test-not-real',c).fetch('AAPL')
+
+
+def test_provider_timezone_alias_and_unknown():
+    import httpx
+    from nexus.providers import AlphaVantageDaily,ProviderUnavailable
+    def response(zone):
+        return httpx.Response(200,json={'Meta Data':{'2. Symbol':'AAPL','5. Time Zone':zone},
+           'Time Series (Daily)':{'2025-07-02':{'1. open':'100','2. high':'103','3. low':'99','4. close':'101','5. volume':'123'}}})
+    with httpx.Client(transport=httpx.MockTransport(lambda req: response('US/Eastern'))) as client:
+        assert AlphaVantageDaily('test-not-real',client).fetch('AAPL')[0].time=='2025-07-02T20:00:00+00:00'
+    with httpx.Client(transport=httpx.MockTransport(lambda req: response('Unknown/Zone'))) as client:
+        with pytest.raises(ProviderUnavailable,match='ZoneInfoNotFoundError'):
+            AlphaVantageDaily('test-not-real',client).fetch('AAPL')
