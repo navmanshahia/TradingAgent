@@ -12,7 +12,7 @@ from .agents import evaluate,NAMES
 from .replay import backtest
 from .stream import Tape
 from .research import holdout,tournament,save_experiment,save_agents,prediction,evaluate_predictions
-app=FastAPI(title='QUANT NEXUS',version='0.9.0'); store=Store(); engine=Engine(store); tape=Tape(store)
+app=FastAPI(title='QUANT NEXUS',version='0.10.0'); store=Store(); engine=Engine(store); tape=Tape(store)
 ROOT=Path(__file__).resolve().parents[1]
 # Local-only by default; optional single-operator session authentication.
 from .auth import Sessions,enabled as session_enabled,AuthError,AuthConfigError,RateLimit
