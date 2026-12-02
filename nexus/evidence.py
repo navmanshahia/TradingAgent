@@ -45,11 +45,12 @@ def validate_record(category,payload,available_at):
 
 class EvidenceStore:
     def __init__(self,store): self.s=store
-    def add(self,symbol,category,available_at,source,payload):
+    def add(self,symbol,category,available_at,source,payload,*,conn=None):
         if not re.fullmatch(r'[A-Z0-9.\-]{1,15}',symbol) or not isinstance(source,str) or not 1<=len(source.strip())<=1000: raise Rejected('Invalid symbol/source')
         available_at=utc(available_at); encoded=validate_record(category,payload,available_at)
         ident=hashlib.sha256(json.dumps([symbol,category,available_at,source,encoded]).encode()).hexdigest()
-        with self.s.tx() as c:
+        from contextlib import nullcontext
+        with (nullcontext(conn) if conn is not None else self.s.tx()) as c:
             c.execute('INSERT OR IGNORE INTO evidence_records VALUES(?,?,?,?,?,?,?)',(ident,symbol,category,available_at,source,encoded,now()))
             return ident
     def asof(self,symbol,at,*,conn=None):
