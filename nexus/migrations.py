@@ -77,3 +77,7 @@ def migrate(c):
     for op in ('UPDATE','DELETE'):
         c.execute(f"CREATE TRIGGER IF NOT EXISTS mc_events_immutable_{op.lower()} BEFORE {op} ON mc_events BEGIN SELECT RAISE(ABORT,'Paper journal append-only'); END")
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(12)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS rbac_sessions(token_hash TEXT PRIMARY KEY,username TEXT NOT NULL,expires INTEGER NOT NULL,fingerprint TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS rbac_rate(bucket INTEGER PRIMARY KEY,attempts INTEGER NOT NULL)')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(13)')
