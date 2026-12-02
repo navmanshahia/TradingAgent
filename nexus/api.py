@@ -12,14 +12,48 @@ from .agents import evaluate,NAMES
 from .replay import backtest
 from .stream import Tape
 from .research import holdout,tournament,save_experiment,save_agents,prediction,evaluate_predictions
-app=FastAPI(title='QUANT NEXUS',version='0.5.0'); store=Store(); engine=Engine(store); tape=Tape(store)
+app=FastAPI(title='QUANT NEXUS',version='0.7.0'); store=Store(); engine=Engine(store); tape=Tape(store)
 ROOT=Path(__file__).resolve().parents[1]
-# Local use only by default; optional token for API requests. No real broker path exists.
-def guard(request:Request):
-    token=os.getenv('NEXUS_TOKEN')
-    if token and not secrets.compare_digest(request.headers.get('Authorization',''),'Bearer '+token): raise HTTPException(401,'Unauthorized')
+# Local-only by default; optional single-operator session authentication.
+from .auth import Sessions,enabled as session_enabled,AuthError,AuthConfigError,RateLimit
+def origin_guard(request:Request):
     origin=request.headers.get('origin')
     if origin and origin.rstrip('/')!=str(request.base_url).rstrip('/'): raise HTTPException(403,'Cross-origin request rejected')
+def bearer(request:Request):
+    value=request.headers.get('Authorization','')
+    return value[7:] if value.startswith('Bearer ') else ''
+def guard(request:Request):
+    origin_guard(request)
+    if session_enabled():
+        try:
+            if not Sessions(store).valid(bearer(request)):raise HTTPException(401,'Session required')
+        except AuthConfigError:raise HTTPException(503,'Local session configuration invalid')
+    else:
+        token=os.getenv('NEXUS_TOKEN')
+        if token and not secrets.compare_digest(bearer(request).encode(),token.encode()):raise HTTPException(401,'Unauthorized')
+@app.middleware('http')
+async def security_headers(request:Request,call_next):
+    response=await call_next(request)
+    response.headers['X-Content-Type-Options']='nosniff'
+    response.headers['X-Frame-Options']='DENY'
+    response.headers['Referrer-Policy']='no-referrer'
+    response.headers['Cache-Control']='no-store'
+    return response
+class LocalLogin(BaseModel):
+    token:str=Field(min_length=1,max_length=256)
+    otp:str=Field(min_length=6,max_length=6)
+@app.get('/api/auth/mode',dependencies=[Depends(origin_guard)])
+def auth_mode():return {'session_auth':session_enabled()}
+@app.post('/api/auth/login',dependencies=[Depends(origin_guard)])
+def auth_login(r:LocalLogin):
+    try:return Sessions(store).login(r.token,r.otp)
+    except RateLimit as e:raise HTTPException(429,str(e))
+    except AuthConfigError as e:raise HTTPException(503,str(e))
+    except AuthError:raise HTTPException(401,'Unauthorized')
+@app.post('/api/auth/logout',dependencies=[Depends(guard)])
+def auth_logout(request:Request):
+    if not session_enabled():raise HTTPException(409,'Session mode disabled')
+    Sessions(store).logout(bearer(request));return {'revoked':True}
 @app.get('/')
 def home(): return FileResponse(ROOT/'frontend'/'index.html')
 class ReplayRequest(BaseModel):
@@ -314,3 +348,97 @@ def local_advisory(r:AdvisoryRequest):
     try:return advisory(**r.model_dump())
     except ProviderUnavailable as e:raise HTTPException(503,str(e))
     except (ValueError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+
+
+from .shadow_league import ShadowLeague
+class ShadowStart(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    source:str=Field(min_length=1,max_length=1000)
+    currency:str
+    csv_text:str=Field(min_length=1,max_length=2000000)
+    strategies:list[str]=Field(min_length=2,max_length=8)
+    champion:str
+    initial:float=Field(default=10000,ge=1,le=100000000)
+    experimental:bool=False
+class ShadowStep(BaseModel):
+    count:int=Field(default=1,ge=1,le=20)
+class StrategyReview(BaseModel):
+    training_id:str
+    holdout_id:str
+@app.get('/api/shadow',dependencies=[Depends(guard)])
+def shadow_history():return ShadowLeague(store).history()
+@app.post('/api/shadow/start',dependencies=[Depends(guard)])
+def shadow_start(r:ShadowStart):
+    try:return ShadowLeague(store).start(**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.get('/api/shadow/{lid}',dependencies=[Depends(guard)])
+def shadow_status(lid:str):
+    try:return ShadowLeague(store).status(lid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/shadow/{lid}/step',dependencies=[Depends(guard)])
+def shadow_step(lid:str,r:ShadowStep):
+    try:return ShadowLeague(store).step(lid,r.count)
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.post('/api/shadow/{lid}/control',dependencies=[Depends(guard)])
+def shadow_control(lid:str,r:AutoControl):
+    try:return ShadowLeague(store).control(lid,r.action)
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.post('/api/learning/review',dependencies=[Depends(guard)])
+def learning_review(r:StrategyReview):
+    try:return ShadowLeague(store).propose(**r.model_dump())
+    except Rejected as e:raise HTTPException(409,str(e))
+@app.get('/api/learning/reviews',dependencies=[Depends(guard)])
+def learning_reviews():return ShadowLeague(store).reviews()
+
+
+from .agent_queue import AgentQueue
+class AgentBatchStart(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    source:str=Field(min_length=1,max_length=1000)
+    currency:str
+    csv_text:str=Field(min_length=1,max_length=2000000)
+    strategy:str='Trend continuation'
+    initial:float=Field(default=10000,ge=1,le=100000000)
+class AgentDrain(BaseModel):
+    workers:int=Field(default=4,ge=1,le=8)
+@app.get('/api/agent-batches',dependencies=[Depends(guard)])
+def agent_batches():return AgentQueue(store).history()
+@app.post('/api/agent-batches/start',dependencies=[Depends(guard)])
+def agent_batch_start(r:AgentBatchStart):
+    try:return AgentQueue(store).start(**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.get('/api/agent-batches/{bid}',dependencies=[Depends(guard)])
+def agent_batch_status(bid:str):
+    try:return AgentQueue(store).status(bid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/agent-batches/{bid}/drain',dependencies=[Depends(guard)])
+def agent_batch_drain(bid:str,r:AgentDrain):
+    try:return AgentQueue(store).drain(bid,r.workers)
+    except Rejected as e:raise HTTPException(409,str(e))
+
+
+from .portfolio_risk import portfolio_risk
+class RiskItem(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    sector:str=Field(min_length=1,max_length=100)
+    source:str=Field(min_length=1,max_length=1000)
+    currency:str
+    quantity:float=Field(gt=0,le=1000000)
+    csv_text:str=Field(min_length=1,max_length=250000)
+class RiskScenario(BaseModel):
+    items:list[RiskItem]=Field(min_length=1,max_length=20)
+    cash:dict[str,float]=Field(default_factory=dict)
+    base_currency:str='CAD'
+    usd_cad:float=Field(ge=.1,le=10)
+    fx_asof:str
+    asof:str
+    sector_cap:float=Field(default=.25,ge=.05,le=1)
+    correlation_threshold:float=Field(default=.8,ge=0,le=1)
+    max_age_hours:int=Field(default=168,ge=1,le=720)
+@app.post('/api/risk/scenario',dependencies=[Depends(guard)])
+def risk_scenario(r:RiskScenario):
+    try:return portfolio_risk(**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.get('/api/reports/dispatch-history',dependencies=[Depends(guard)])
+def dispatch_history():
+    with store.tx() as c:return [dict(r) for r in c.execute('SELECT * FROM report_dispatch ORDER BY created DESC LIMIT 100')]

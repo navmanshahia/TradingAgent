@@ -33,3 +33,14 @@ Additional local research increment: parallel explicit-universe scanner, nine im
 Additional pending lifecycle candidate: opt-in multi-bar residual limit fills, per-fill records, continuation-only aggregate exposure and risk checks, fee-aware conservative reservation, expiry/cancellation and residual cancellation after a protected lot exits. Existing immediate-cancel behavior retained. Await CI.
 
 Additional local dashboard sections and opt-in TLS SMTP report CLI added. Historical worker stops and pauses affected run on error. SMTP and Ollama contracts are mock-tested only; actual endpoints are unverified. Dashboard remains lightweight HTML, not Next.js.
+
+## v0.7 local candidate
+Synchronized independent shadow strategy portfolios with equal capital, atomic group replay and restart, immutable research-review proposals using later nonoverlapping holdout, rule fingerprints, candidate-vs-champion results, and no automatic promotion. Await CI; live market evidence and broker execution remain unavailable.
+
+Added persisted independently leased 25-role historical research batches with concurrent workers, expiry/retry fencing, immutable input snapshots, dependency-gated adjudication and no order authorization. Not yet the distributed live autonomous trading scheduler. Await CI.
+
+Risk scenario analytics added: explicit timestamped CAD/USD conversion, sector concentration, aligned return correlation, and stress cases. Separate from execution gate. Daily report CLI with at-most-once persisted dispatch and optional Telegram transport; mock tests only, no actual scheduling or delivery configured.
+
+Added four functional local dashboard sections (20 total): Shadow portfolios, Strategy learning, Agent workers, Portfolio scenarios. Extended Chromium smoke verification. Await CI; not a Next.js migration.
+
+Optional single-operator token + TOTP sessions, hashed opaque tokens, expiry/revocation, replay rejection, login throttling and credential-free audit events added. Legacy loopback mode preserved. Production RBAC, deployment and independent audit still pending.

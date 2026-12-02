@@ -47,3 +47,22 @@ def migrate(c):
     c.execute('CREATE TABLE IF NOT EXISTS pending_fills(id TEXT PRIMARY KEY,pending_id TEXT NOT NULL REFERENCES pending_orders(id),position_id TEXT NOT NULL,quantity INTEGER NOT NULL,price INTEGER NOT NULL,asof TEXT NOT NULL,fee INTEGER NOT NULL)')
     c.execute('CREATE INDEX IF NOT EXISTS pending_fills_group ON pending_fills(pending_id)')
     c.execute('INSERT OR IGNORE INTO schema_version VALUES(6)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS shadow_leagues(id TEXT PRIMARY KEY,created TEXT NOT NULL,meta TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS shadow_members(league_id TEXT NOT NULL REFERENCES shadow_leagues(id),run_id TEXT UNIQUE NOT NULL REFERENCES historical_paper(id),strategy TEXT NOT NULL,PRIMARY KEY(league_id,strategy))')
+    c.execute('CREATE TABLE IF NOT EXISTS strategy_reviews(id TEXT PRIMARY KEY,training_id TEXT NOT NULL REFERENCES shadow_leagues(id),holdout_id TEXT UNIQUE NOT NULL REFERENCES shadow_leagues(id),created TEXT NOT NULL,payload TEXT NOT NULL)')
+    for op in ('UPDATE','DELETE'):
+        c.execute(f"CREATE TRIGGER IF NOT EXISTS strategy_reviews_immutable_{op.lower()} BEFORE {op} ON strategy_reviews BEGIN SELECT RAISE(ABORT,'Review append-only'); END")
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(7)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS research_agent_batches(id TEXT PRIMARY KEY,created TEXT NOT NULL,meta TEXT NOT NULL,bars TEXT NOT NULL,evidence TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS research_agent_jobs(batch_id TEXT NOT NULL REFERENCES research_agent_batches(id),agent INTEGER NOT NULL,state TEXT NOT NULL,attempts INTEGER NOT NULL,lease REAL,token TEXT,result TEXT,error TEXT,PRIMARY KEY(batch_id,agent))')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(8)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS report_dispatch(channel TEXT NOT NULL,day TEXT NOT NULL,state TEXT NOT NULL,created TEXT NOT NULL,error TEXT,PRIMARY KEY(channel,day))')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(9)')
+
+    c.execute('CREATE TABLE IF NOT EXISTS auth_sessions(token_hash TEXT PRIMARY KEY,expires INTEGER NOT NULL,config_id TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS auth_rate(bucket INTEGER PRIMARY KEY,attempts INTEGER NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS auth_totp(seed_id TEXT PRIMARY KEY,counter INTEGER NOT NULL)')
+    c.execute('INSERT OR IGNORE INTO schema_version VALUES(10)')
