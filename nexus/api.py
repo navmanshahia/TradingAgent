@@ -284,3 +284,33 @@ def historical_paper_step(rid:str):
 def historical_paper_control(rid:str,r:AutoControl):
     try: return HistoricalPaper(store).control(rid,r.action)
     except Rejected as e: raise HTTPException(409,str(e))
+
+
+from .scanner import scan
+from .reporting import portfolio_report
+from .local_ai import advisory
+class ScanInput(BaseModel):
+    symbol:str=Field(pattern=r'^[A-Z0-9.\-]{1,15}$')
+    source:str=Field(min_length=1,max_length=1000)
+    currency:str
+    csv_text:str=Field(min_length=1,max_length=250000)
+class ScanRequest(BaseModel):
+    items:list[ScanInput]=Field(min_length=1,max_length=20)
+    asof:str
+    workers:int=Field(default=4,ge=1,le=8)
+@app.post('/api/scanner/research',dependencies=[Depends(guard)])
+def scanner_run(r:ScanRequest):
+    try: return scan(store,**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.get('/api/reports/portfolio',dependencies=[Depends(guard)])
+def report_portfolios():return portfolio_report(store)
+class AdvisoryRequest(BaseModel):
+    model:str=Field(min_length=1,max_length=80)
+    question:str=Field(min_length=1,max_length=2000)
+    context:dict
+@app.post('/api/ai/local/advisory',dependencies=[Depends(guard)])
+def local_advisory(r:AdvisoryRequest):
+    from .providers import ProviderUnavailable
+    try:return advisory(**r.model_dump())
+    except ProviderUnavailable as e:raise HTTPException(503,str(e))
+    except (ValueError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
