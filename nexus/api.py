@@ -778,3 +778,41 @@ def global_exposure_config(r:GlobalExposureConfig):
     except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
 @app.post('/api/risk/global-exposure/clear',dependencies=[Depends(guard)])
 def global_exposure_clear():return GlobalExposure(store).clear()
+
+
+from .market_analytics import chart as research_chart,chain as research_chain
+class ResearchChart(BaseModel):
+    symbol:str
+    currency:str='USD'
+    source:str=Field(min_length=1,max_length=1000)
+    csv_text:str=Field(min_length=1,max_length=2000000)
+class OptionContract(BaseModel):
+    expiry:str
+    quote_asof:str
+    side:str
+    strike:float
+    bid:float
+    ask:float
+    volume:int=Field(ge=0,le=1000000000)
+    open_interest:int=Field(ge=0,le=1000000000)
+    implied_volatility:float|None=None
+class OptionChain(BaseModel):
+    symbol:str
+    currency:str='USD'
+    source:str=Field(min_length=1,max_length=1000)
+    asof:str
+    spot:float
+    contracts:list[OptionContract]=Field(min_length=1,max_length=1000)
+    risk_free_rate:float=.04
+    dividend_yield:float=0
+    max_quote_age_seconds:int=Field(default=900,ge=1,le=86400)
+    max_spread_fraction:float=.20
+    min_open_interest:int=Field(default=0,ge=0)
+@app.post('/api/market-analytics/chart',dependencies=[Depends(guard)])
+def market_chart(r:ResearchChart):
+    try:return research_chart(**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
+@app.post('/api/market-analytics/options',dependencies=[Depends(guard)])
+def market_options(r:OptionChain):
+    try:return research_chain(**r.model_dump())
+    except (ValueError,KeyError,TypeError,OverflowError) as e:raise HTTPException(400,str(e))
