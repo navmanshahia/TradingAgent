@@ -1,0 +1,1 @@
+import {notFound} from 'next/navigation';import {sections} from '../sections';import Workbench from '../workbench';export function generateStaticParams(){return sections.map(s=>({section:s.id}))}export default async function Page({params}){const {section}=await params;const s=sections.find(x=>x.id===section);if(!s)notFound();return <Workbench section={s}/>}

@@ -1,0 +1,25 @@
+name: Native Next.js workbench
+on:
+  pull_request:
+  push:
+    branches: [main, quant-nexus-next-workbench]
+  workflow_dispatch:
+jobs:
+  build-and-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm install --no-audit --no-fund
+        working-directory: next-ui
+      - run: npm run build
+        working-directory: next-ui
+      - run: pip install -r requirements.txt 'playwright>=1.49,<2'
+      - run: python -m playwright install --with-deps chromium
+      - run: PYTHONPATH=. python tests/next_browser_smoke.py
