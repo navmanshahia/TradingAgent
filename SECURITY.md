@@ -16,3 +16,5 @@ Set `NEXUS_RBAC_FILE` to a private local JSON file containing an array of users 
 The Docker API health endpoint discloses only local health, not portfolio data. The compose service is loopback-bound with dropped Linux capabilities and no-new-privileges. Backups contain financial research and authentication records; restrict access and never publish them. Container validation is a disposable smoke test, not a production audit.
 
 The optional Next.js workbench is a local-only parallel UI. Its API bridge permits fixed loopback backend destinations, rejects foreign Host/Origin, limits request size, does not forward cookies or query strings, and relies on FastAPI authorization. No production hosting or independently audited frontend security is claimed.
+
+PostgreSQL is an opt-in local storage backend with a dedicated schema and serialized advisory transaction lock. Keep DSN credentials local and use a non-superuser role with only its own schema/database permissions. SQLite-to-PostgreSQL import refuses populated targets and clears copied sessions; restrict access to both source and target. No automatic deployment or production database security audit.
