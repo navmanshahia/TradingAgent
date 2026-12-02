@@ -87,6 +87,8 @@ class Engine:
             if sum(max(0,x['entry']-x['stop'])*x['qty']+200 for x in own)+(e-s)*qty+200>equity//200: raise Rejected('Aggregate pending risk limit')
         openrisk=sum(max(0,x['entry']-x['stop'])*x['qty']+200 for x in positions)
         if openrisk+sum(x['reserved_risk'] for x in pending)+(e-s)*qty+200>total_eq*.03: raise Rejected('Global open risk limit')
+        from .global_exposure import gate
+        gate(c,'legacy',symbol,'USD',None,e*qty,(e-s)*qty+200)
         return qty
     def buy(self,department,symbol,entry,stop,target,order_id,strategy='manual simulation',*,conn=None,managed=None,run_id=None,quantity=None,continuation_id=None):
         e,s,t=map(cents,(entry,stop,target)); fee=100

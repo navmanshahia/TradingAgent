@@ -46,10 +46,13 @@ class PendingBroker:
             reserved=quantity*cap+100; risk=quantity*(cap-stop)+200
             if kind=='limit_gtc':
                 reserved=quantity*(cap+100); risk=quantity*(cap-stop+200)
-                if not self._can_reserve(c,department,quantity,cap,stop,reserved,risk): raise Rejected('Residual order exceeds conservative cash or risk reserve')
+                if not self._can_reserve(c,department,symbol,quantity,cap,stop,reserved,risk): raise Rejected('Residual order exceeds conservative cash or risk reserve')
             c.execute('INSERT INTO pending_orders(id,department,symbol,kind,qty,cap,stop,target,submitted,expires,state,reserved,reserved_risk,intent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(order_id,department,symbol,kind,quantity,cap,stop,target,mark['asof'],expires,'open',reserved,risk,intent))
             self.s.event(c,'paper_order_submitted',{'id':order_id,'source':self.environment}); return self._get(c,order_id)
-    def _can_reserve(self,c,department,qty,cap,stop,reserved,risk,own_ids=()):
+    def _can_reserve(self,c,department,symbol,qty,cap,stop,reserved,risk,own_ids=()):
+        from .global_exposure import gate
+        try:gate(c,'legacy',symbol,'USD',None,qty*cap,risk)
+        except Rejected:return False
         snap=equity_snapshot(c); eq=snap[department]['equity']; cash=snap[department]['cash']
         others=list(c.execute("SELECT * FROM pending_orders WHERE state='open'"))
         positions=list(c.execute('SELECT * FROM positions'))
@@ -121,7 +124,7 @@ class PendingBroker:
                 if r['kind']=='limit_gtc' and cumulative<r['qty']:
                     left=r['qty']-cumulative; reserved=left*(r['cap']+100); risk=left*(r['cap']-r['stop']+200)
                     own_ids={x[0] for x in c.execute('SELECT position_id FROM pending_fills WHERE pending_id=?',(r['id'],))}
-                    if self._can_reserve(c,r['department'],left,r['cap'],r['stop'],reserved,risk,own_ids):
+                    if self._can_reserve(c,r['department'],symbol,left,r['cap'],r['stop'],reserved,risk,own_ids):
                         c.execute("UPDATE pending_orders SET state='open',filled_qty=?,fill_id=?,reserved=?,reserved_risk=?,reason='partial fill; residual resting' WHERE id=?",(cumulative,out['id'],reserved,risk,r['id']))
                         self.s.event(c,'paper_order_transition',{'id':r['id'],'state':'open','filled_qty':cumulative,'reason':'partial fill; residual resting'})
                         results.append(self._get(c,r['id']))

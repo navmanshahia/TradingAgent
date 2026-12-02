@@ -184,6 +184,8 @@ class CurrencyLedger:
             r,n=self._correlation(s,symbol,sym)
             # Treat missing/constant data as unknown, not diversification.
             if (r is None or r>=.8) and exposure+pos.get(symbol,0)+v>eq*.15:raise Rejected('Correlated or unverified pair concentration cap')
+        from .global_exposure import gate
+        gate(c,s['id'],symbol,cur,m['sector'],e*qty,(e-st)*qty+200,state_override=s)
         s['cash'][cur]-=cost
         lot={'id':uuid.uuid4().hex,'symbol':symbol,'currency':cur,'sector':m['sector'],'qty':qty,'entry':e,'stop':st,'target':tg,'native_cost':cost,'base_cost':conv(cost,cur,base,rate),'asof':s['asof']}
         if managed:lot.update(managed)
@@ -234,6 +236,8 @@ class CurrencyLedger:
             if eq<=s['day_base_cents']*.98 or eq<=s['peak_cents']*.90:raise Rejected('Daily loss or drawdown entry gate')
             if reserved>available(s,cur):raise Rejected('Insufficient native-currency reservation')
             if conv(risk,cur,base,rate)>eq*.005 or conv(cap*qty,cur,base,rate)>eq*.10:raise Rejected('Order exceeds planned risk or position cap')
+            from .global_exposure import gate
+            gate(c,s['id'],symbol,cur,m['sector'],cap*qty,risk,state_override=s)
             s['pending'][oid]={'id':oid,'symbol':symbol,'currency':cur,'qty':qty,'cap':cap,'stop':st,'target':tg,'trail_bps':trail_bps,'max_bars':max_bars,'expires_bars':expires_bars,'submitted_index':s['bar_index'],'reserved':reserved,'risk':risk}
             return {'order':s['pending'][oid].copy()},{}
         return self._operation(aid,oid,{'kind':'QUEUE','symbol':symbol,'qty':qty,'cap':cap,'stop':st,'target':tg,'trail_bps':trail_bps,'max_bars':max_bars,'expires_bars':expires_bars},run,conn=conn,run_id=run_id)
