@@ -23,14 +23,14 @@ def config():
         return users
     except Exception:raise AuthConfigError('Invalid local RBAC configuration') from None
 
-READ_EXACT={'/api/status','/api/bars','/api/report.csv','/api/tape','/api/research/history','/api/agents/history','/api/predictions','/api/providers','/api/autonomy','/api/paper/pending','/api/historical/strategies','/api/historical/history','/api/historical-paper','/api/reports/portfolio','/api/shadow','/api/learning/reviews','/api/agent-batches','/api/reports/dispatch-history','/api/market-watch/history','/api/ai/cloud/usage','/api/currency-ledger','/api/auth/whoami','/api/evolution','/api/portfolio-replay'}
+READ_EXACT={'/api/status','/api/bars','/api/report.csv','/api/tape','/api/research/history','/api/agents/history','/api/predictions','/api/providers','/api/autonomy','/api/paper/pending','/api/historical/strategies','/api/historical/history','/api/historical-paper','/api/reports/portfolio','/api/shadow','/api/learning/reviews','/api/agent-batches','/api/reports/dispatch-history','/api/market-watch/history','/api/ai/cloud/usage','/api/currency-ledger','/api/auth/whoami','/api/evolution','/api/portfolio-replay','/api/risk/global-exposure','/api/research-schedules'}
 READ_PREFIX=('/api/autonomy/','/api/historical/history/','/api/historical-paper/','/api/shadow/','/api/agent-batches/','/api/currency-ledger/','/api/evolution/','/api/portfolio-replay/')
 RESEARCH_POST={'/api/evaluate','/api/backtest','/api/research/holdout','/api/research/tournament','/api/evidence/asof','/api/evidence/strategies','/api/historical/research','/api/scanner/research','/api/risk/scenario','/api/agent-batches/start','/api/learning/review','/api/evolution/start','/api/data-quality/audit'}
 def allowed(role,method,path):
     if role not in ROLES:return False
     if role=='operator':return True
     if method=='GET':
-        return path in READ_EXACT or any(path.startswith(p) and '/' not in path[len(p):] and path[len(p):] for p in READ_PREFIX)
+        return path in READ_EXACT or bool(re.fullmatch(r'/api/research-schedules/[a-f0-9]{32}/events',path)) or any(path.startswith(p) and '/' not in path[len(p):] and path[len(p):] for p in READ_PREFIX)
     if method=='POST' and path=='/api/auth/logout':return True
     if role=='researcher' and method=='POST':
         return path in RESEARCH_POST or bool(re.fullmatch(r'/api/agent-batches/[A-Za-z0-9_-]+/(drain|graph|dispatch)',path)) or bool(re.fullmatch(r'/api/evolution/[A-Za-z0-9_-]+/(train|evaluate|discard)',path))
