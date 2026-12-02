@@ -877,3 +877,35 @@ def watchlist_screen(wid:str,r:WatchlistScreen):
 def watchlist_remove(wid:str):
     try:return Watchlists(store).remove(wid)
     except Rejected as e:raise HTTPException(409,str(e))
+
+
+from .financial_feeds import FinancialFeeds
+class FinancialFeedPoll(BaseModel):
+    symbol:str
+    kind:str
+    consent:bool=False
+class ReviewedEvidence(BaseModel):
+    symbol:str|None=None
+    category:str
+    payload:dict
+class ReviewedFeedImport(BaseModel):
+    records:list[ReviewedEvidence]=Field(min_length=1,max_length=100)
+@app.get('/api/financial-feeds',dependencies=[Depends(guard)])
+def financial_history():return FinancialFeeds(store).history()
+@app.post('/api/financial-feeds/poll',dependencies=[Depends(guard)])
+def financial_poll(r:FinancialFeedPoll):
+    try:return FinancialFeeds(store).poll(**r.model_dump())
+    except ProviderUnavailable as e:raise HTTPException(503,str(e))
+    except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
+@app.get('/api/financial-feeds/{rid}',dependencies=[Depends(guard)])
+def financial_detail(rid:str):
+    try:return FinancialFeeds(store).get(rid)
+    except Rejected as e:raise HTTPException(404,str(e))
+@app.post('/api/financial-feeds/{rid}/import-news',dependencies=[Depends(guard)])
+def financial_import_news(rid:str):
+    try:return FinancialFeeds(store).import_news(rid)
+    except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
+@app.post('/api/financial-feeds/{rid}/import-reviewed',dependencies=[Depends(guard)])
+def financial_import_reviewed(rid:str,r:ReviewedFeedImport):
+    try:return FinancialFeeds(store).import_reviewed(rid,[x.model_dump(exclude_none=True) for x in r.records])
+    except (ValueError,TypeError,KeyError) as e:raise HTTPException(409,str(e))
