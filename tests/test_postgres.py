@@ -11,13 +11,15 @@ from nexus.currency_ledger import CurrencyLedger
 from nexus.agent_queue import AgentQueue
 from nexus.shadow_league import ShadowLeague
 from nexus.db_migrate import copy_sqlite_to_postgres
-from nexus.postgres import dialect
+from nexus.postgres import dialect,Row
 from test_historical import csv_fixture
 
 DSN=os.getenv('NEXUS_TEST_POSTGRES_DSN')
 def test_narrow_dialect():
     assert dialect("SELECT id FROM experiments WHERE json_extract(payload,'$.mode') LIKE 'ISOLATED HISTORICAL %' AND id=?",True)=="SELECT id FROM experiments WHERE (payload::jsonb ->> 'mode') LIKE 'ISOLATED HISTORICAL %%' AND id=%s"
     assert dialect("SELECT '?' AS q, ? AS value",True)=="SELECT '?' AS q, %s AS value"
+    r=Row([('coalesce',1),('coalesce',2)])
+    assert r[0]==1 and r[1]==2 and r['coalesce']==1
 
 @pytest.fixture
 def pg():
@@ -76,4 +78,4 @@ def test_pg_api(pg,monkeypatch):
         assert c.get('/healthz').json()['status']=='ok'
         assert len(c.get('/api/status').json()['portfolios'])==5
         assert c.get('/api/reports/portfolio').json()['all_cash_reconciles']
-    monkeypatch.delenv('NEXUS_POSTGRES_DSN');monkeypatch.setenv('NEXUS_DB',':memory:') if False else None
+    monkeypatch.delenv('NEXUS_POSTGRES_DSN')

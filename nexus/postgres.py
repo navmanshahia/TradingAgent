@@ -12,8 +12,12 @@ ORDERED={'pending_orders','pending_fills','mc_events'}
 TRIGGER=re.compile(r"CREATE TRIGGER IF NOT EXISTS (\w+) BEFORE (UPDATE|DELETE) ON (\w+) BEGIN SELECT RAISE\(ABORT,'[^']+'\); END",re.I)
 
 class Row(dict):
+    def __init__(self,pairs):
+        pairs=list(pairs);self._values=tuple(v for _,v in pairs)
+        super().__init__()
+        for name,value in pairs:self.setdefault(name,value)
     def __getitem__(self,key):
-        if isinstance(key,int):return tuple(self.values())[key]
+        if isinstance(key,int):return self._values[key]
         return super().__getitem__(key)
 
 def row_factory(cursor):
