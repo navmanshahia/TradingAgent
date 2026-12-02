@@ -44,6 +44,7 @@ class OnlineLearning:
     def control(self,ident,action):
         with self.s.tx() as c:
             _,m,s=self._get(c,ident)
+            if s['status']=='stopped':raise Rejected('Stopped research job is immutable')
             if action=='pause':s.update(status='paused',reason='Operator paused')
             elif action=='resume' and s['status'] in ('paused','blocked'):s.update(status='active',reason='Awaiting new observations')
             elif action=='stop' and s['phase']=='train':s.update(status='stopped',reason='Operator stopped')
@@ -90,7 +91,12 @@ class OnlineLearning:
     def step(self,ident,*,clock=None):
         if os.getenv('NEXUS_ENABLE_ONLINE_LEARNING')!='1':raise Rejected('Online research disabled; opt in locally')
         clock=clock or (lambda:datetime.now(timezone.utc))
-        job=self._claim(ident,clock)
+        try:job=self._claim(ident,clock)
+        except (ValueError,KeyError,TypeError,OverflowError) as e:
+            with self.s.tx() as c:
+                r,_,s=self._get(c,ident)
+                if s['status']=='active' and (r['lease'] is None or r['lease']<=time.time()):s.update(status='blocked',reason=str(e)[:300]);self._save(c,ident,s)
+            return self.status(ident)
         if not job:return self.status(ident)
         m=job['meta'];s=job['state'];pid=m['profile_id'];initial=job['profile']['initial_cents']/100
         try:
